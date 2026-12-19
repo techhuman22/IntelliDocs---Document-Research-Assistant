@@ -7,11 +7,14 @@ export interface Citation {
   page_number: number | null;
   chunk_index: number;
   similarity_score: number;
+  /** The passage itself. Missing on answers saved before it was kept. */
+  content?: string | null;
 }
 
 export interface AgentTraceEntry {
   agent_name: string;
-  status: "success" | "error" | "skipped";
+  status: "running" | "success" | "error" | "skipped";
+  detail?: string | null;
   latency_ms: number | null;
   token_input: number | null;
   token_output: number | null;
@@ -101,8 +104,14 @@ export interface MessageHistoryResponse {
   limit: number;
 }
 
+export interface ChatModel {
+  id: string;
+  name: string;
+  is_default: boolean;
+}
+
 // Streaming event shapes
-export type StreamEventType = "agent_start" | "agent_end" | "token" | "final" | "error";
+export type StreamEventType = "agent_start" | "agent_end" | "token" | "answer" | "final" | "error";
 
 export interface StreamEvent {
   event_type: StreamEventType;

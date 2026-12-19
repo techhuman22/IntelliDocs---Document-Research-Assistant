@@ -21,6 +21,7 @@ export const queryClient = new QueryClient({
 // Query key factory — centralised so key changes are caught by TypeScript
 export const queryKeys = {
   user: ["user"] as const,
+  models: ["models"] as const,
   documents: {
     all: ["documents"] as const,
     list: (params?: object) => ["documents", "list", params] as const,
@@ -29,6 +30,7 @@ export const queryKeys = {
   },
   sessions: {
     all: ["sessions"] as const,
+    lists: ["sessions", "list"] as const, // every list, whatever its limit
     list: (params?: object) => ["sessions", "list", params] as const,
     detail: (id: string) => ["sessions", id] as const,
     messages: (id: string) => ["sessions", id, "messages"] as const,

@@ -1,117 +1,107 @@
 "use client";
 
-import { CheckCircle2, Circle, Loader2 } from "lucide-react";
-import { cn, formatLatency, getAgentIcon, getAgentLabel } from "@/lib/utils";
+import {
+  Compass,
+  Files,
+  Globe,
+  GraduationCap,
+  ListChecks,
+  Loader2,
+  PenLine,
+  ScrollText,
+  Search,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { cn, formatLatency, getAgentLabel } from "@/lib/utils";
 import type { AgentTraceEntry } from "@/types/chat";
 
 interface AgentStep {
   name: string;
   status: "waiting" | "running" | "success" | "error" | "skipped";
   latency_ms?: number;
+  detail?: string;
 }
 
-/**
- * Convert backend AgentTraceEntry[] to AgentStep[] for display.
- * Used when rendering a completed message's trace in history.
- */
+const ICONS: Record<string, LucideIcon> = {
+  router: Compass,
+  agent: Compass,
+  retrieval: Search,
+  search_docs: Search,
+  summary: ScrollText,
+  summarize_doc: ScrollText,
+  compare_docs: Files,
+  extract_info: ListChecks,
+  quiz: GraduationCap,
+  generate_quiz: GraduationCap,
+  web_search: Globe,
+  final_response: PenLine,
+};
+
+/** Convert the backend's trace to steps for display. */
 export function traceToSteps(trace: AgentTraceEntry[]): AgentStep[] {
   return trace.map((t) => ({
     name: t.agent_name,
-    status: t.status === "success"
-      ? "success"
-      : t.status === "error"
-      ? "error"
-      : "skipped",
+    status: t.status,
     latency_ms: t.latency_ms ?? undefined,
+    detail: t.detail ?? undefined,
   }));
 }
 
 interface AgentActivityPanelProps {
-  /** Pass either pre-converted steps or a raw trace — one of the two. */
-  steps?: AgentStep[];
-  trace?: AgentTraceEntry[];
+  steps: AgentStep[];
   isStreaming: boolean;
   className?: string;
 }
 
-/**
- * Shows live agent execution progress while the pipeline is running.
- * Used inside the chat interface while isStreaming=true.
- *
- * Steps are determined by the stream events from the backend:
- *   agent_end → mark that step complete
- */
-export function AgentActivityPanel({
-  steps: stepsProp,
-  trace,
-  isStreaming,
-  className,
-}: AgentActivityPanelProps) {
-  // Accept either pre-built steps or a raw trace
-  const steps: AgentStep[] = stepsProp ?? (trace ? traceToSteps(trace) : []);
+/** The steps taken to answer a question, live while it is being answered. */
+export function AgentActivityPanel({ steps, isStreaming, className }: AgentActivityPanelProps) {
   if (steps.length === 0 && !isStreaming) return null;
+  const rows: AgentStep[] =
+    isStreaming && steps.every((s) => s.status !== "running")
+      ? [...steps, { name: "Thinking", status: "running" }]
+      : steps;
 
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-border bg-card/50 px-4 py-3",
-        className
-      )}
-    >
-      <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        Agent Pipeline
-      </p>
-      <div className="flex flex-col gap-2">
-        {steps.map((step, idx) => (
-          <div key={step.name + idx} className="flex items-center gap-3">
-            {/* Status icon */}
-            <div className="flex-shrink-0">
-              {step.status === "running" ? (
-                <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              ) : step.status === "success" ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-              ) : step.status === "error" ? (
-                <Circle className="h-4 w-4 text-red-500 fill-red-500" />
-              ) : step.status === "skipped" ? (
-                <Circle className="h-4 w-4 text-muted-foreground/30" />
-              ) : (
-                <Circle className="h-4 w-4 text-muted-foreground/30" />
+    <ol className={cn("flex flex-col gap-1 bg-card p-3", className)}>
+      {rows.map((step, i) => {
+        const Icon =
+          step.status === "running" ? Loader2 : step.status === "error" ? X : ICONS[step.name] ?? Compass;
+        return (
+          <li key={step.name + i} className="flex animate-slide-in items-start gap-3 rounded-xl p-1.5">
+            <span
+              className={cn(
+                "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg text-ink",
+                step.status === "running"
+                  ? "bg-tab-chat"
+                  : step.status === "error"
+                    ? "bg-tab-dashboard"
+                    : "bg-tab-quiz"
               )}
-            </div>
-
-            {/* Label */}
-            <div className="flex flex-1 items-center justify-between gap-2 min-w-0">
-              <span
-                className={cn(
-                  "text-sm",
-                  step.status === "running"
-                    ? "text-foreground font-medium"
-                    : step.status === "success"
-                    ? "text-muted-foreground"
-                    : "text-muted-foreground/50"
-                )}
-              >
-                {getAgentIcon(step.name)} {getAgentLabel(step.name)}
+            >
+              <Icon
+                className={cn("h-4 w-4", step.status === "running" && "animate-spin")}
+                strokeWidth={2.4}
+              />
+            </span>
+            <span className="min-w-0 flex-1 pt-1 text-sm leading-tight">
+              <span className={cn("block", step.status === "running" && "font-semibold")}>
+                {getAgentLabel(step.name)}
               </span>
-              {step.latency_ms != null && (
-                <span className="text-xs text-muted-foreground flex-shrink-0">
-                  {formatLatency(step.latency_ms)}
+              {step.detail && (
+                <span className="mt-0.5 block truncate text-muted-foreground" title={step.detail}>
+                  {step.detail}
                 </span>
               )}
-            </div>
-          </div>
-        ))}
-
-        {/* Animated "Thinking..." row when streaming but no more events yet */}
-        {isStreaming && steps.every((s) => s.status !== "running") && (
-          <div className="flex items-center gap-3">
-            <Loader2 className="h-4 w-4 animate-spin text-primary flex-shrink-0" />
-            <span className="text-sm text-foreground font-medium animate-pulse">
-              Processing…
             </span>
-          </div>
-        )}
-      </div>
-    </div>
+            {step.latency_ms != null && (
+              <span className="flex-shrink-0 pt-1 text-xs tabular-nums leading-tight text-muted-foreground">
+                {formatLatency(step.latency_ms)}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

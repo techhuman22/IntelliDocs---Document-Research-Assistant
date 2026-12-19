@@ -2,14 +2,14 @@
 
 import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, RefreshCw, HardDrive } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import toast from "react-hot-toast";
 import { UploadArea } from "@/components/documents/UploadArea";
 import { DocumentCard } from "@/components/documents/DocumentCard";
+import { PageHeader } from "@/components/common/PageHeader";
 import { PageLoader } from "@/components/common/LoadingSpinner";
 import { documentsApi } from "@/lib/api/documents";
 import { queryKeys } from "@/lib/queryClient";
-import { formatBytes } from "@/lib/utils";
 import type { Document } from "@/types/document";
 
 export default function DocumentsPage() {
@@ -42,7 +42,8 @@ export default function DocumentsPage() {
   });
 
   const processMutation = useMutation({
-    mutationFn: (id: string) => documentsApi.triggerProcessing(id),
+    mutationFn: ({ id, force }: { id: string; force: boolean }) =>
+      documentsApi.triggerProcessing(id, force),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.documents.all });
       toast.success("Processing started");
@@ -66,20 +67,11 @@ export default function DocumentsPage() {
     : documents;
 
   return (
-    <div className="flex flex-col gap-6 p-6 lg:p-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Documents</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Upload and manage your research documents
-          </p>
-        </div>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <HardDrive className="h-4 w-4" />
-          {stats?.total_mb ?? 0} MB used
-        </div>
-      </div>
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 p-5 py-8 sm:p-8 lg:py-12">
+      <PageHeader
+        title="Documents"
+        subtitle={`Everything you upload here can be searched, summarized and quizzed. ${stats?.total_mb ?? 0} MB used.`}
+      />
 
       {/* Upload area */}
       <UploadArea onUpload={handleUpload} />
@@ -87,20 +79,21 @@ export default function DocumentsPage() {
       {/* Search + refresh bar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
-            type="text"
+            type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search documents…"
-            className="w-full rounded-xl border border-input bg-background py-2.5 pl-9 pr-4 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+            aria-label="Search documents"
+            placeholder="Search documents"
+            className="field !border-transparent !pl-10 focus:!border-foreground"
           />
         </div>
         <button
           onClick={() => refetch()}
           disabled={isFetching}
-          className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-2.5 text-sm hover:bg-accent transition-colors disabled:opacity-60"
-          title="Refresh"
+          className="btn btn-ink !px-3.5 !py-3.5"
+          aria-label="Refresh"
         >
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
         </button>
@@ -108,19 +101,11 @@ export default function DocumentsPage() {
 
       {/* Document list */}
       {isLoading ? (
-        <PageLoader label="Loading documents…" />
+        <PageLoader label="Loading documents" />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <Search className="h-10 w-10 text-muted-foreground/30" />
-          <p className="font-medium">
-            {search ? "No documents match your search" : "No documents yet"}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {search
-              ? "Try a different search term"
-              : "Upload your first document above"}
-          </p>
-        </div>
+        <p className="font-display text-2xl font-bold">
+          {search ? "No documents match that." : "Your first upload will show up here."}
+        </p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((doc) => (
@@ -128,9 +113,9 @@ export default function DocumentsPage() {
               key={doc.id}
               document={doc}
               onDelete={() => deleteMutation.mutate(doc.id)}
-              onProcess={() => processMutation.mutate(doc.id)}
+              onProcess={(id, force) => processMutation.mutate({ id, force })}
               isDeleting={deleteMutation.isPending && deleteMutation.variables === doc.id}
-              isProcessing={processMutation.isPending && processMutation.variables === doc.id}
+              isProcessing={processMutation.isPending && processMutation.variables?.id === doc.id}
             />
           ))}
         </div>

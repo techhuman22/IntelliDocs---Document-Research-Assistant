@@ -29,6 +29,9 @@ const nextConfig: NextConfig = {
     ],
   },
 
+  // Hide the round "N" button in development. Errors still show on screen.
+  devIndicators: false,
+
   // Strict mode for catching React issues early
   reactStrictMode: true,
 

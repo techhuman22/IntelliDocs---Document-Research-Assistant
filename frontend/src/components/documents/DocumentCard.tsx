@@ -1,37 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Trash2,
-  RefreshCw,
-  FileText,
-  AlertCircle,
-  CheckCircle2,
-  Clock,
-  Loader2,
-} from "lucide-react";
+import { Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { cn, formatBytes, formatRelativeTime, getStatusBadgeClass } from "@/lib/utils";
 import type { Document } from "@/types/document";
 
 interface DocumentCardProps {
   document: Document;
   onDelete: (id: string) => void;
-  onProcess: (id: string) => void;
+  onProcess: (id: string, force: boolean) => void;
   isDeleting?: boolean;
   isProcessing?: boolean;
 }
 
-const StatusIcon = ({ status }: { status: string }) => {
-  switch (status) {
-    case "ready":
-      return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />;
-    case "processing":
-      return <Loader2 className="h-3.5 w-3.5 text-amber-500 animate-spin" />;
-    case "failed":
-      return <AlertCircle className="h-3.5 w-3.5 text-red-500" />;
-    default:
-      return <Clock className="h-3.5 w-3.5 text-slate-400" />;
-  }
+const FILE_COLORS: Record<string, string> = {
+  pdf: "bg-tab-dashboard",
+  docx: "bg-tab-documents",
+  txt: "bg-tab-quiz",
 };
 
 export function DocumentCard({
@@ -54,40 +39,60 @@ export function DocumentCard({
   };
 
   return (
-    <div className="card-base flex flex-col gap-3 hover:border-primary/30 transition-colors group">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10">
-            <FileText className="h-5 w-5 text-primary" />
-          </div>
-          <div className="min-w-0">
-            <p
-              className="font-medium text-sm truncate max-w-[200px]"
-              title={document.original_filename}
-            >
-              {document.original_filename}
-            </p>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="text-xs text-muted-foreground uppercase font-medium">
-                {document.file_type}
-              </span>
-              <span className="text-muted-foreground/30">•</span>
-              <span className="text-xs text-muted-foreground">
-                {formatBytes(document.file_size_bytes)}
-              </span>
-            </div>
-          </div>
+    <article className="flex flex-col gap-4 rounded-3xl bg-card p-5 transition-transform duration-200 hover:-translate-y-1">
+      <div className="flex items-start gap-3">
+        {/* A little page in the file type's colour */}
+        <span
+          className={cn(
+            "flex h-14 w-11 flex-shrink-0 items-end justify-center rounded-lg rounded-tr-2xl pb-1.5 font-display text-xs font-extrabold uppercase text-ink",
+            FILE_COLORS[document.file_type.toLowerCase()] ?? "bg-tab-history"
+          )}
+        >
+          {document.file_type}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2
+            className="line-clamp-2 break-words text-lg font-bold leading-tight"
+            title={document.original_filename}
+          >
+            {document.original_filename}
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {[
+              document.page_count && `${document.page_count} pages`,
+              document.word_count && `${document.word_count.toLocaleString()} words`,
+              formatBytes(document.file_size_bytes),
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </p>
         </div>
+      </div>
 
-        {/* Actions */}
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          {(document.status === "pending" || document.status === "failed") && (
+      {document.error_message && (
+        <p className="text-sm font-medium text-destructive">{document.error_message}</p>
+      )}
+
+      <div className="mt-auto flex items-center gap-2">
+        <span
+          className={cn(
+            "flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-semibold capitalize",
+            getStatusBadgeClass(document.status)
+          )}
+        >
+          {document.status === "processing" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {document.status}
+        </span>
+        <span className="text-sm text-muted-foreground">
+          {formatRelativeTime(document.created_at)}
+        </span>
+        <div className="ml-auto flex items-center">
+          {document.status !== "processing" && (
             <button
-              onClick={() => onProcess(document.id)}
+              onClick={() => onProcess(document.id, document.status === "ready")}
               disabled={isProcessing}
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary transition-colors disabled:opacity-50"
-              title="Index document"
+              className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+              title={document.status === "ready" ? "Process again" : "Process document"}
             >
               <RefreshCw className={cn("h-4 w-4", isProcessing && "animate-spin")} />
             </button>
@@ -96,52 +101,18 @@ export function DocumentCard({
             onClick={handleDelete}
             disabled={isDeleting}
             className={cn(
-              "rounded-md p-1.5 transition-colors",
+              "flex items-center gap-1.5 rounded-lg p-2 text-sm font-semibold transition-colors",
               confirmDelete
-                ? "bg-red-500/20 text-red-500"
-                : "text-muted-foreground hover:bg-red-500/10 hover:text-red-500"
+                ? "bg-destructive text-destructive-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground"
             )}
-            title={confirmDelete ? "Click again to confirm" : "Delete"}
+            title="Delete"
           >
             <Trash2 className="h-4 w-4" />
+            {confirmDelete && "Delete?"}
           </button>
         </div>
       </div>
-
-      {/* Stats */}
-      <div className="flex items-center gap-4 text-xs text-muted-foreground">
-        {document.page_count && (
-          <span>{document.page_count} pages</span>
-        )}
-        {document.chunk_count > 0 && (
-          <span>{document.chunk_count} chunks</span>
-        )}
-        {document.word_count && (
-          <span>{document.word_count.toLocaleString()} words</span>
-        )}
-      </div>
-
-      {/* Status + time */}
-      <div className="flex items-center justify-between">
-        <div
-          className={cn(
-            "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
-            getStatusBadgeClass(document.status)
-          )}
-        >
-          <StatusIcon status={document.status} />
-          {document.status.charAt(0).toUpperCase() + document.status.slice(1)}
-        </div>
-        <span className="text-xs text-muted-foreground">
-          {formatRelativeTime(document.created_at)}
-        </span>
-      </div>
-
-      {document.error_message && (
-        <p className="text-xs text-red-500 bg-red-500/10 rounded-md px-2.5 py-1.5">
-          {document.error_message}
-        </p>
-      )}
-    </div>
+    </article>
   );
 }

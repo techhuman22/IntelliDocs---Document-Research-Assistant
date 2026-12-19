@@ -1,132 +1,197 @@
 "use client";
 
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Bot, User, ChevronDown, ChevronUp, BookOpen } from "lucide-react";
-import { useState } from "react";
-import { cn, formatLatency, getIntentLabel, getIntentIcon } from "@/lib/utils";
-import type { ClientMessage, Citation, AgentTraceEntry } from "@/types/chat";
-import { AgentActivityPanel, traceToSteps } from "./AgentActivityPanel";
+import { Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
+import toast from "react-hot-toast";
+import { cn, formatLatency } from "@/lib/utils";
+import type { ClientMessage } from "@/types/chat";
 import { ThinkingDots } from "@/components/common/LoadingSpinner";
+import { AgentActivityPanel, traceToSteps } from "./AgentActivityPanel";
+import { ChatQuiz } from "./ChatQuiz";
+import { SourcePanel } from "./SourcePanel";
+import { asQuiz, followUps, linkSources, splitQuiz } from "./messageText";
 
 interface ChatMessageProps {
   message: ClientMessage;
   isStreaming?: boolean;
+  /** The newest message gets suggestions and a retry button. */
+  isLast?: boolean;
+  onAsk?: (message: string) => void;
+  onRetry?: () => void;
 }
 
-function CitationChip({ citation }: { citation: Citation }) {
+export function ChatMessage({ message, isStreaming, isLast, onAsk, onRetry }: ChatMessageProps) {
+  if (message.role === "user") {
+    return (
+      <div className="flex max-w-[85%] animate-slide-in flex-col items-end gap-2 self-end">
+        <div className="chat-bubble-user">{message.content}</div>
+        {onRetry && (
+          <button onClick={onRetry} className="message-action">
+            <RotateCcw className="h-4 w-4" /> No answer yet. Try again
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
-    <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs">
-      <BookOpen className="h-3 w-3 text-primary flex-shrink-0" />
-      <span className="font-medium truncate max-w-[150px]" title={citation.original_filename}>
-        {citation.original_filename}
-      </span>
-      {citation.page_number && (
-        <span className="text-muted-foreground">p.{citation.page_number}</span>
-      )}
-      <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-primary font-mono">
-        {Math.round(citation.similarity_score * 100)}%
-      </span>
-    </div>
+    <Answer
+      message={message}
+      isStreaming={isStreaming}
+      isLast={isLast}
+      onAsk={onAsk}
+      onRetry={onRetry}
+    />
   );
 }
 
-export function ChatMessage({ message, isStreaming }: ChatMessageProps) {
-  const isUser = message.role === "user";
-  const [showTrace, setShowTrace] = useState(false);
+function Answer({ message, isStreaming, isLast, onAsk, onRetry }: ChatMessageProps) {
+  const [showSteps, setShowSteps] = useState(false);
+  const [openSource, setOpenSource] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const citations = message.citations ?? [];
+  const steps = message.agent_trace ?? [];
+  const quiz = asQuiz(message.structured_data);
+  const { before, after } = quiz ? splitQuiz(message.content, quiz) : { before: message.content, after: "" };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Your browser blocked copying");
+    }
+  };
+
+  const markdown = (text: string) =>
+    text && (
+      <div className="prose max-w-none">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ href, children }) => {
+              const number = href?.match(/^#source-(\d+)$/)?.[1];
+              if (!number) {
+                return (
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {children}
+                  </a>
+                );
+              }
+              const source = citations.find((c) => c.position === Number(number));
+              return source ? (
+                <button
+                  className="source-chip"
+                  onClick={() => setOpenSource(source.position)}
+                  title={source.original_filename}
+                  aria-label={`Read source ${number}`}
+                >
+                  {number}
+                </button>
+              ) : (
+                <span className="source-chip">{number}</span>
+              );
+            },
+            table: ({ children }) => (
+              <div className="overflow-x-auto">
+                <table>{children}</table>
+              </div>
+            ),
+          }}
+        >
+          {linkSources(text)}
+        </ReactMarkdown>
+      </div>
+    );
 
   return (
-    <div
-      className={cn(
-        "flex gap-3 animate-slide-in",
-        isUser ? "flex-row-reverse" : "flex-row"
+    <div className="flex max-w-[min(100%,46rem)] animate-slide-in flex-col items-start gap-2 self-start">
+      <div className="chat-bubble-assistant">
+        {isStreaming && !message.content ? (
+          <ThinkingDots />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {markdown(before)}
+            {quiz && <ChatQuiz quiz={quiz} onAsk={onAsk} />}
+            {markdown(after)}
+          </div>
+        )}
+
+        {citations.length > 0 && (
+          <ul className="mt-4 flex flex-wrap gap-2 border-t pt-3">
+            {citations.map((c) => (
+              <li key={c.position} className="max-w-full">
+                <button
+                  onClick={() => setOpenSource(c.position)}
+                  className="flex max-w-full items-center gap-2 rounded-lg bg-muted py-1 pl-1 pr-2.5 text-sm transition-colors hover:bg-accent"
+                >
+                  <span className="source-chip mx-0">{c.position}</span>
+                  <span className="max-w-[14rem] truncate">{c.original_filename}</span>
+                  {c.page_number && (
+                    <span className="flex-shrink-0 text-muted-foreground">page {c.page_number}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {!isStreaming && (
+        <div className="flex flex-wrap items-center gap-1">
+          {/* Copying a quiz would paste its answers, so it has no copy button */}
+          {!quiz && (
+            <button onClick={copy} className="message-action">
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          {onRetry && (
+            <button onClick={onRetry} className="message-action">
+              <RotateCcw className="h-4 w-4" /> Ask again
+            </button>
+          )}
+          {steps.length > 0 && (
+            <button
+              onClick={() => setShowSteps(!showSteps)}
+              aria-expanded={showSteps}
+              className="message-action"
+            >
+              <ChevronDown className={cn("h-4 w-4 transition-transform", showSteps && "rotate-180")} />
+              How it got there
+              {message.latency_ms ? ` (${formatLatency(message.latency_ms)})` : ""}
+            </button>
+          )}
+        </div>
       )}
-    >
-      {/* Avatar */}
-      <div
-        className={cn(
-          "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full",
-          isUser ? "bg-primary" : "bg-muted"
-        )}
-      >
-        {isUser ? (
-          <User className="h-4 w-4 text-white" />
-        ) : (
-          <Bot className="h-4 w-4 text-foreground" />
-        )}
-      </div>
 
-      {/* Bubble */}
-      <div className={cn("flex flex-col gap-2", isUser ? "items-end" : "items-start", "max-w-[85%]")}>
-        {isUser ? (
-          <div className="chat-bubble-user">{message.content}</div>
-        ) : (
-          <>
-            {/* Intent badge */}
-            {message.intent && message.intent !== "unknown" && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span>{getIntentIcon(message.intent)}</span>
-                <span>{getIntentLabel(message.intent)}</span>
-              </div>
-            )}
+      {showSteps && (
+        <AgentActivityPanel steps={traceToSteps(steps)} isStreaming={false} className="w-full rounded-2xl" />
+      )}
 
-            {/* Content bubble */}
-            <div className="chat-bubble-assistant">
-              {isStreaming && !message.content ? (
-                <ThinkingDots />
-              ) : (
-                <div className="prose prose-sm dark:prose-invert max-w-none text-foreground">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {message.content}
-                  </ReactMarkdown>
-                </div>
-              )}
-            </div>
+      {isLast && onAsk && !isStreaming && (
+        <ul className="mt-1 flex flex-wrap gap-2">
+          {followUps(message).map((text) => (
+            <li key={text}>
+              <button onClick={() => onAsk(text)} className="suggestion">
+                {text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
-            {/* Citations */}
-            {message.citations && message.citations.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {message.citations.map((c, i) => (
-                  <CitationChip key={i} citation={c} />
-                ))}
-              </div>
-            )}
-
-            {/* Meta row: latency + trace toggle */}
-            {(message.latency_ms || message.agent_trace?.length) && (
-              <div className="flex items-center gap-3">
-                {message.latency_ms && (
-                  <span className="text-xs text-muted-foreground">
-                    {formatLatency(message.latency_ms)}
-                  </span>
-                )}
-                {message.agent_trace && message.agent_trace.length > 0 && (
-                  <button
-                    onClick={() => setShowTrace(!showTrace)}
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {showTrace ? (
-                      <ChevronUp className="h-3 w-3" />
-                    ) : (
-                      <ChevronDown className="h-3 w-3" />
-                    )}
-                    Agent trace
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Agent trace panel */}
-            {showTrace && message.agent_trace && (
-              <AgentActivityPanel
-                steps={traceToSteps(message.agent_trace)}
-                isStreaming={false}
-                className="w-full"
-              />
-            )}
-          </>
-        )}
-      </div>
+      {openSource !== null && (
+        <SourcePanel
+          citations={citations}
+          position={openSource}
+          onSelect={setOpenSource}
+          onClose={() => setOpenSource(null)}
+        />
+      )}
     </div>
   );
 }

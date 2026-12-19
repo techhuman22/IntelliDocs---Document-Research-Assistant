@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Bot, Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { useState } from "react";
 import toast from "react-hot-toast";
+import { Logo } from "@/components/layout/Logo";
 import { useAuthContext } from "@/contexts/AuthContext";
 
 const loginSchema = z.object({
@@ -44,32 +45,20 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      {/* Background blob */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 h-[500px] w-[700px] rounded-full bg-primary/8 blur-3xl" />
-      </div>
+    <div className="flex min-h-dvh flex-col items-center justify-center p-4 py-10">
+      <div className="w-full max-w-md">
+        <Link href="/" className="mb-5 flex w-fit items-center gap-2.5">
+          <Logo />
+          <span className="font-display text-xl font-extrabold">IntelliDocs</span>
+        </Link>
 
-      <div className="relative w-full max-w-sm">
-        {/* Logo */}
-        <div className="mb-8 flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
-            <Bot className="h-7 w-7 text-white" />
-          </div>
-          <div className="text-center">
-            <h1 className="text-2xl font-bold">Welcome back</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Sign in to your IntelliDocs account
-            </p>
-          </div>
-        </div>
-
-        {/* Card */}
-        <div className="card-base">
+        <div className="card-base sm:!p-8">
+          <h1 className="text-4xl font-extrabold">Welcome back</h1>
+          <p className="mb-6 mt-2 text-muted-foreground">Pick up where you left off.</p>
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
             {/* Email */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="email" className="text-sm font-medium">
+              <label htmlFor="email" className="font-semibold">
                 Email
               </label>
               <input
@@ -77,23 +66,23 @@ export default function LoginPage() {
                 type="email"
                 autoComplete="email"
                 {...register("email")}
-                className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                className="field"
                 placeholder="you@company.com"
               />
               {errors.email && (
-                <p className="text-xs text-red-500">{errors.email.message}</p>
+                <p className="text-sm font-medium text-destructive">{errors.email.message}</p>
               )}
             </div>
 
             {/* Password */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <label htmlFor="password" className="text-sm font-medium">
+                <label htmlFor="password" className="font-semibold">
                   Password
                 </label>
                 <Link
                   href="#"
-                  className="text-xs text-primary hover:underline"
+                  className="text-link text-sm"
                 >
                   Forgot password?
                 </Link>
@@ -104,7 +93,7 @@ export default function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   {...register("password")}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2.5 pr-10 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                  className="field pr-11"
                   placeholder="••••••••"
                 />
                 <button
@@ -120,7 +109,7 @@ export default function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p className="text-xs text-red-500">{errors.password.message}</p>
+                <p className="text-sm font-medium text-destructive">{errors.password.message}</p>
               )}
             </div>
 
@@ -128,20 +117,20 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="mt-2 flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-70 shadow-lg shadow-primary/25"
+              className="btn btn-primary mt-2 !py-3"
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Sign in
             </button>
           </form>
-        </div>
 
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          Don&apos;t have an account?{" "}
-          <Link href="/register" className="font-medium text-primary hover:underline">
-            Create one
-          </Link>
-        </p>
+          <p className="mt-6 text-center">
+            Don&apos;t have an account?{" "}
+            <Link href="/register" className="text-link">
+              Create one
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -54,50 +54,19 @@ export function getStatusColor(status: string): string {
 export function getStatusBadgeClass(status: string): string {
   switch (status) {
     case "ready":
-      return "bg-emerald-500/10 text-emerald-500 border-emerald-500/20";
+      return "bg-tab-quiz text-ink";
     case "processing":
-      return "bg-amber-500/10 text-amber-500 border-amber-500/20";
+      return "bg-tab-chat text-ink";
     case "pending":
-      return "bg-slate-500/10 text-slate-400 border-slate-500/20";
+      return "bg-muted text-foreground";
     case "failed":
-      return "bg-red-500/10 text-red-500 border-red-500/20";
+      return "bg-tab-dashboard text-ink";
     default:
-      return "bg-slate-500/10 text-slate-400 border-slate-500/20";
-  }
-}
-
-// ── Intent helpers ────────────────────────────────────────────────────────────
-
-export function getIntentIcon(intent: string): string {
-  switch (intent) {
-    case "qa": return "💬";
-    case "summary": return "📋";
-    case "quiz": return "🎯";
-    default: return "🤖";
-  }
-}
-
-export function getIntentLabel(intent: string): string {
-  switch (intent) {
-    case "qa": return "Answer";
-    case "summary": return "Summary";
-    case "quiz": return "Quiz";
-    default: return "Response";
+      return "bg-muted text-foreground";
   }
 }
 
 // ── Agent helpers ─────────────────────────────────────────────────────────────
-
-export function getAgentIcon(agentName: string): string {
-  switch (agentName) {
-    case "router": return "🧭";
-    case "retrieval": return "🔍";
-    case "summary": return "📋";
-    case "quiz": return "🎯";
-    case "final_response": return "✨";
-    default: return "🤖";
-  }
-}
 
 export function getAgentLabel(agentName: string): string {
   switch (agentName) {
@@ -106,6 +75,13 @@ export function getAgentLabel(agentName: string): string {
     case "summary": return "Generating summary";
     case "quiz": return "Creating questions";
     case "final_response": return "Composing response";
+    case "agent": return "Deciding what to do";
+    case "search_docs": return "Searching documents";
+    case "summarize_doc": return "Summarizing";
+    case "compare_docs": return "Comparing documents";
+    case "extract_info": return "Extracting facts";
+    case "generate_quiz": return "Creating questions";
+    case "web_search": return "Searching the web";
     default: return agentName;
   }
 }

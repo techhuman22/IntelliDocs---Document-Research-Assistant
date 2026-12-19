@@ -96,37 +96,30 @@ export function UploadArea({
       <div
         {...getRootProps()}
         className={cn(
-          "flex cursor-pointer flex-col items-center gap-4 rounded-xl border-2 border-dashed p-10 transition-all duration-200",
-          isDragActive && !isDragReject
-            ? "border-primary bg-primary/5"
-            : isDragReject
-            ? "border-red-500 bg-red-500/5"
-            : "border-border hover:border-primary/50 hover:bg-accent/50"
+          "group flex cursor-pointer flex-col items-center gap-4 rounded-3xl border-[3px] border-dashed border-foreground p-8 text-center transition-all duration-200 sm:flex-row sm:p-10 sm:text-left",
+          isDragActive && !isDragReject && "scale-[1.02] bg-card",
+          isDragReject && "border-destructive bg-card",
+          !isDragActive && "hover:bg-card/40"
         )}
       >
         <input {...getInputProps()} />
-        <div
+        <span
           className={cn(
-            "flex h-14 w-14 items-center justify-center rounded-2xl transition-colors",
-            isDragActive ? "bg-primary/20" : "bg-muted"
+            "flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-2xl bg-tab-chat text-ink transition-transform duration-200 group-hover:-rotate-6",
+            isDragActive && "-translate-y-1 -rotate-12"
           )}
         >
-          <Upload
-            className={cn(
-              "h-7 w-7 transition-colors",
-              isDragActive ? "text-primary" : "text-muted-foreground"
-            )}
-          />
-        </div>
-        <div className="text-center">
-          <p className="font-semibold">
-            {isDragActive
-              ? "Drop files here"
-              : "Drag & drop files, or click to browse"}
+          <Upload className="h-8 w-8" strokeWidth={2.4} />
+        </span>
+        <div>
+          <p className="font-display text-2xl font-bold">
+            {isDragReject
+              ? "That file type won't work"
+              : isDragActive
+                ? "Let go to upload"
+                : "Drop files here, or click to choose"}
           </p>
-          <p className="text-sm text-muted-foreground mt-1">
-            PDF, DOCX, TXT — up to {maxSizeMb}MB each
-          </p>
+          <p className="mt-1">PDF, DOCX or TXT, up to {maxSizeMb} MB each</p>
         </div>
       </div>
 
@@ -136,7 +129,7 @@ export function UploadArea({
           {files.map((f, idx) => (
             <li
               key={idx}
-              className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3"
+              className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3"
             >
               <FileText className="h-5 w-5 flex-shrink-0 text-primary" />
               <div className="flex-1 min-w-0">
@@ -150,7 +143,7 @@ export function UploadArea({
                 </div>
 
                 {f.status === "uploading" && (
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
                       className="h-full rounded-full bg-primary transition-all duration-300"
                       style={{ width: `${f.progress}%` }}
@@ -158,15 +151,16 @@ export function UploadArea({
                   </div>
                 )}
                 {f.status === "error" && (
-                  <p className="mt-1 text-xs text-red-500">{f.error}</p>
+                  <p className="mt-1 text-sm font-medium text-destructive">{f.error}</p>
                 )}
               </div>
 
               {f.status === "done" ? (
-                <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-emerald-500" />
+                <CheckCircle2 className="h-5 w-5 flex-shrink-0 text-[hsl(152_70%_32%)] dark:text-tab-quiz" />
               ) : f.status !== "uploading" ? (
                 <button
                   onClick={() => removeFile(idx)}
+                  aria-label="Remove from list"
                   className="rounded-md p-1 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />

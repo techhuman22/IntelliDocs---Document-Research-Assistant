@@ -1,30 +1,27 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Figtree, Gabarito } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "react-hot-toast";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-inter",
-});
+const body = Figtree({ subsets: ["latin"], variable: "--font-body" });
+const display = Gabarito({ subsets: ["latin"], variable: "--font-display" });
 
 export const metadata: Metadata = {
   title: {
-    default: "IntelliDocs — Multi-Agent Research Assistant",
+    default: "IntelliDocs: study with your own documents",
     template: "%s | IntelliDocs",
   },
   description:
-    "Upload documents, ask questions, get summaries and quizzes — powered by a multi-agent AI pipeline.",
-  keywords: ["AI", "research", "documents", "RAG", "multi-agent", "LangGraph"],
+    "Upload your notes and papers, ask questions, check every answer against the page, and quiz yourself.",
+  keywords: ["study", "documents", "notes", "quiz", "flashcards", "summary"],
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0f172a" },
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#15172c" },
+    { media: "(prefers-color-scheme: light)", color: "#ffc929" },
   ],
 };
 
@@ -34,11 +31,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={inter.variable}>
+    <html lang="en" suppressHydrationWarning className={`${body.variable} ${display.variable}`}>
       <body className="font-sans antialiased">
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="light"
           enableSystem
           disableTransitionOnChange
         >
@@ -49,9 +46,9 @@ export default function RootLayout({
               toastOptions={{
                 duration: 4000,
                 style: {
-                  background: "hsl(var(--card))",
-                  color: "hsl(var(--card-foreground))",
-                  border: "1px solid hsl(var(--border))",
+                  background: "hsl(var(--foreground))",
+                  color: "hsl(var(--background))",
+                  borderRadius: "0.8rem",
                 },
               }}
             />

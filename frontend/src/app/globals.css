@@ -2,54 +2,82 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Look: a study binder. Every section is a coloured tab, and the open tab's
+ * colour floods the background. Content sits on plain paper on top of it.
+ *
+ *   --c-<section>  the tab colours
+ *   --flood        the background of the open section
+ *   --primary      buttons and links on paper, readable in that section
+ */
 @layer base {
   :root {
-    /* Light theme */
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 239 84% 67%;
-    --primary: 239 84% 67%;
+    --c-dashboard: 10 100% 66%;
+    --c-documents: 217 100% 67%;
+    --c-chat: 43 100% 58%;
+    --c-summary: 338 96% 79%;
+    --c-quiz: 152 56% 50%;
+    --c-flashcards: 27 100% 60%;
+    --c-history: 189 72% 61%;
+    --c-profile: 73 72% 57%;
+
+    --flood: var(--c-chat);
+    --background: 45 60% 99%;
+    --foreground: 231 31% 13%;
+    --card: 45 60% 99%;
+    --card-foreground: 231 31% 13%;
+    --border: 40 18% 86%;
+    --input: 40 14% 76%;
+    --ring: 231 31% 13%;
+    --primary: 224 76% 45%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    --secondary: 42 30% 93%;
+    --secondary-foreground: 231 31% 13%;
+    --muted: 42 30% 93%;
+    --muted-foreground: 231 12% 38%;
+    --accent: 42 36% 91%;
+    --accent-foreground: 231 31% 13%;
+    --destructive: 0 72% 46%;
     --destructive-foreground: 0 0% 100%;
-    --sidebar: 222 47% 11%;
-    --sidebar-foreground: 213 31% 91%;
-    --sidebar-border: 222 47% 18%;
-    --radius: 0.625rem;
+    --sidebar: 231 31% 13%;
+    --sidebar-foreground: 45 40% 95%;
+    --sidebar-border: 231 24% 22%;
+    --radius: 0.8rem;
   }
 
+  [data-section="dashboard"]  { --hue: 10;  --flood: var(--c-dashboard);  --primary: 8 78% 42%; }
+  [data-section="documents"]  { --hue: 217; --flood: var(--c-documents);  --primary: 221 78% 42%; }
+  [data-section="chat"]       { --hue: 43;  --flood: var(--c-chat);       --primary: 224 76% 45%; }
+  [data-section="summary"]    { --hue: 338; --flood: var(--c-summary);    --primary: 336 74% 40%; }
+  [data-section="quiz"]       { --hue: 152; --flood: var(--c-quiz);       --primary: 158 90% 22%; }
+  [data-section="flashcards"] { --hue: 27;  --flood: var(--c-flashcards); --primary: 18 88% 37%; }
+  [data-section="history"]    { --hue: 189; --flood: var(--c-history);    --primary: 196 90% 26%; }
+  [data-section="profile"]    { --hue: 73;  --flood: var(--c-profile);    --primary: 88 82% 22%; }
+
   .dark {
-    /* Dark theme — slate-950 base, indigo accents */
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
-    --card: 222.2 47.4% 8%;
-    --card-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 239 84% 67%;
-    --primary: 239 84% 67%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 20%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 55%;
-    --destructive-foreground: 210 40% 98%;
-    --sidebar: 222 47% 7%;
-    --sidebar-foreground: 213 31% 85%;
-    --sidebar-border: 222 47% 12%;
+    --background: 231 24% 17%;
+    --foreground: 45 40% 95%;
+    --card: 231 24% 19%;
+    --card-foreground: 45 40% 95%;
+    --border: 231 17% 30%;
+    --input: 231 15% 42%;
+    --ring: 45 40% 95%;
+    --primary: 43 96% 64%;
+    --primary-foreground: 231 31% 10%;
+    --secondary: 231 20% 26%;
+    --secondary-foreground: 45 40% 95%;
+    --muted: 231 20% 26%;
+    --muted-foreground: 45 12% 72%;
+    --accent: 231 20% 29%;
+    --accent-foreground: 45 40% 95%;
+    --destructive: 0 80% 66%;
+    --destructive-foreground: 231 31% 10%;
+    --sidebar: 231 34% 7%;
+    --sidebar-border: 231 24% 16%;
+  }
+  .dark [data-section] {
+    --flood: 231 34% 11%;
+    --primary: var(--hue) 92% 68%;
   }
 
   * {
@@ -58,50 +86,136 @@
   }
 
   body {
-    @apply bg-background text-foreground;
-    font-feature-settings: "rlig" 1, "calt" 1;
+    @apply bg-background text-foreground font-sans;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Scrollbar styling */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  h1, h2, h3 {
+    @apply font-display;
+    text-wrap: balance;
   }
-  ::-webkit-scrollbar-track {
-    @apply bg-transparent;
+
+  button, select, summary, label[for], [role="button"] {
+    cursor: pointer;
   }
-  ::-webkit-scrollbar-thumb {
-    @apply bg-muted-foreground/20 rounded-full;
+
+  :focus-visible {
+    outline: 3px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    @apply bg-muted-foreground/40;
+  /* These already show focus with their own border */
+  input:focus-visible, textarea:focus-visible {
+    outline: none;
+  }
+
+  ::selection {
+    background: hsl(var(--c-chat));
+    color: hsl(231 31% 13%);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--foreground) / 0.25) transparent;
   }
 }
 
 @layer components {
-  /* Consistent card style */
+  /* Text straight on the coloured background needs to be darker than on paper */
+  .shell {
+    @apply relative isolate text-foreground;
+  }
+  html:not(.dark) .shell {
+    --muted-foreground: 231 31% 18%;
+  }
+  html:not(.dark) .shell :is(.card-base, .bg-card, .bg-background) {
+    --muted-foreground: 231 12% 38%;
+  }
+
+  .backdrop {
+    @apply pointer-events-none absolute inset-0 -z-10 overflow-hidden;
+    background-color: hsl(var(--flood));
+    transition: background-color 450ms ease;
+  }
+  .cutout {
+    position: absolute;
+    height: auto;
+    overflow: visible;
+    color: hsl(var(--cut));
+    transform: translate(calc(var(--mx, 0) * var(--depth)), calc(var(--my, 0) * var(--depth)))
+      rotate(var(--turn));
+    transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1), color 450ms ease;
+  }
+  .dark .cutout {
+    color: color-mix(in oklab, hsl(var(--cut)) 50%, hsl(var(--flood)));
+  }
+
   .card-base {
-    @apply rounded-xl border border-border bg-card p-6 shadow-sm;
+    @apply rounded-2xl bg-card p-6;
   }
 
-  /* Gradient text for hero sections */
-  .gradient-text {
-    @apply bg-gradient-to-r from-indigo-400 via-violet-400 to-purple-400 bg-clip-text text-transparent;
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-display text-[0.95rem] font-semibold;
+    transition: transform 120ms ease, background-color 150ms ease, opacity 150ms ease;
+  }
+  .btn:hover:not(:disabled) { transform: translateY(-2px); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { @apply cursor-not-allowed opacity-45; }
+  .btn-primary { @apply bg-primary text-primary-foreground; }
+  .btn-ink { @apply bg-foreground text-background; }
+  .btn-quiet { @apply bg-muted text-foreground hover:bg-accent; }
+  .btn-danger { @apply bg-destructive text-destructive-foreground; }
+
+  .field {
+    @apply w-full rounded-xl border-2 border-input bg-background px-3.5 py-2.5 placeholder:text-muted-foreground focus:border-foreground;
+    transition: border-color 150ms ease;
+  }
+  .text-link {
+    @apply font-semibold text-primary underline decoration-2 underline-offset-4 hover:no-underline;
   }
 
-  /* Subtle glass card for landing page */
-  .glass-card {
-    @apply rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm;
+  /* Small buttons under a chat message, straight on the coloured background */
+  .message-action {
+    @apply inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors hover:bg-foreground hover:text-background;
+  }
+  .suggestion {
+    @apply rounded-2xl border-2 border-foreground bg-flood px-4 py-2 text-left font-medium transition-colors hover:bg-foreground hover:text-background;
   }
 
-  /* Chat bubble base */
+  .source-panel {
+    @apply m-0 ml-auto h-dvh max-h-none w-[min(30rem,100vw)] max-w-none bg-card p-0 text-foreground;
+  }
+  .source-panel[open] { animation: panel-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .source-panel::backdrop { background: hsl(231 31% 13% / 0.5); }
+
   .chat-bubble-user {
-    @apply ml-auto max-w-[80%] rounded-2xl rounded-br-sm bg-primary px-4 py-3 text-primary-foreground;
+    @apply ml-auto rounded-3xl rounded-br-md bg-primary px-5 py-3 text-primary-foreground whitespace-pre-wrap break-words;
+  }
+  .chat-bubble-assistant {
+    @apply mr-auto max-w-full rounded-3xl rounded-bl-md bg-card px-5 py-4;
+    overflow-wrap: anywhere;
   }
 
-  .chat-bubble-assistant {
-    @apply mr-auto max-w-[90%] rounded-2xl rounded-bl-sm border border-border bg-card px-4 py-3;
+  /* A [1] inside an answer that opens the passage it came from */
+  .source-chip {
+    @apply mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-md px-1.5 align-baseline text-xs font-bold;
+    background: hsl(var(--c-chat));
+    color: hsl(231 31% 13%);
+    transition: transform 120ms ease;
+  }
+  button.source-chip:hover {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes panel-in {
+  from { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

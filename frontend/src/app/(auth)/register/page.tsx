@@ -5,19 +5,21 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Bot, Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import toast from "react-hot-toast";
+import { Logo } from "@/components/layout/Logo";
 import { useAuthContext } from "@/contexts/AuthContext";
 
 const registerSchema = z
   .object({
-    full_name: z.string().min(2, "Name must be at least 2 characters").optional(),
+    full_name: z.string().trim().refine((v) => v.length !== 1, "Name must be at least 2 characters"),
     email: z.string().email("Enter a valid email"),
     password: z
       .string()
       .min(8, "At least 8 characters")
       .regex(/[A-Z]/, "One uppercase letter")
+      .regex(/[a-z]/, "One lowercase letter")
       .regex(/[0-9]/, "One number")
       .regex(/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/, "One special character"),
     confirmPassword: z.string(),
@@ -32,6 +34,7 @@ type RegisterForm = z.infer<typeof registerSchema>;
 const passwordRules = [
   { label: "At least 8 characters", test: (v: string) => v.length >= 8 },
   { label: "One uppercase letter", test: (v: string) => /[A-Z]/.test(v) },
+  { label: "One lowercase letter", test: (v: string) => /[a-z]/.test(v) },
   { label: "One number", test: (v: string) => /[0-9]/.test(v) },
   { label: "One special character (!@#$...)", test: (v: string) => /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(v) },
 ];
@@ -55,14 +58,15 @@ export default function RegisterPage() {
       await authRegister({
         email: data.email,
         password: data.password,
-        full_name: data.full_name,
+        full_name: data.full_name || undefined,
       });
       toast.success("Account created! Welcome to IntelliDocs.");
       router.replace("/dashboard");
     } catch (err: unknown) {
-      const errData = (err as { response?: { data?: { detail?: string; error?: { message?: string } } } })?.response?.data;
+      const errData = (err as { response?: { data?: { detail?: string; error?: { message?: string; details?: { errors?: { message: string }[] } } } } })?.response?.data;
       const message =
         errData?.detail ??
+        errData?.error?.details?.errors?.[0]?.message ??
         errData?.error?.message ??
         "Registration failed. Please try again.";
       toast.error(message);
@@ -70,29 +74,20 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 h-[500px] w-[700px] rounded-full bg-primary/8 blur-3xl" />
-      </div>
+    <div className="flex min-h-dvh flex-col items-center justify-center p-4 py-10">
+      <div className="w-full max-w-md">
+        <Link href="/" className="mb-5 flex w-fit items-center gap-2.5">
+          <Logo />
+          <span className="font-display text-xl font-extrabold">IntelliDocs</span>
+        </Link>
 
-      <div className="relative w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary shadow-lg shadow-primary/30">
-            <Bot className="h-7 w-7 text-white" />
-          </div>
-          <div className="text-center">
-            <h1 className="text-2xl font-bold">Create your account</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Free forever. No credit card required.
-            </p>
-          </div>
-        </div>
-
-        <div className="card-base">
+        <div className="card-base sm:!p-8">
+          <h1 className="text-4xl font-extrabold">Make your account</h1>
+          <p className="mb-6 mt-2 text-muted-foreground">Free, and no card needed.</p>
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
             {/* Name */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="full_name" className="text-sm font-medium">
+              <label htmlFor="full_name" className="font-semibold">
                 Full name <span className="text-muted-foreground">(optional)</span>
               </label>
               <input
@@ -100,14 +95,17 @@ export default function RegisterPage() {
                 type="text"
                 autoComplete="name"
                 {...register("full_name")}
-                className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                className="field"
                 placeholder="Jane Smith"
               />
+              {errors.full_name && (
+                <p className="text-sm font-medium text-destructive">{errors.full_name.message}</p>
+              )}
             </div>
 
             {/* Email */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="email" className="text-sm font-medium">
+              <label htmlFor="email" className="font-semibold">
                 Email
               </label>
               <input
@@ -115,17 +113,17 @@ export default function RegisterPage() {
                 type="email"
                 autoComplete="email"
                 {...register("email")}
-                className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                className="field"
                 placeholder="you@company.com"
               />
               {errors.email && (
-                <p className="text-xs text-red-500">{errors.email.message}</p>
+                <p className="text-sm font-medium text-destructive">{errors.email.message}</p>
               )}
             </div>
 
             {/* Password */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="password" className="text-sm font-medium">
+              <label htmlFor="password" className="font-semibold">
                 Password
               </label>
               <div className="relative">
@@ -134,7 +132,7 @@ export default function RegisterPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   {...register("password")}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2.5 pr-10 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                  className="field pr-11"
                   placeholder="••••••••"
                 />
                 <button
@@ -145,6 +143,9 @@ export default function RegisterPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              {errors.password && !passwordValue && (
+                <p className="text-sm font-medium text-destructive">Choose a password</p>
+              )}
               {/* Strength indicators */}
               {passwordValue && (
                 <ul className="mt-1 flex flex-col gap-1">
@@ -152,7 +153,7 @@ export default function RegisterPage() {
                     <li
                       key={rule.label}
                       className={`flex items-center gap-1.5 text-xs ${
-                        rule.test(passwordValue) ? "text-emerald-500" : "text-muted-foreground"
+                        rule.test(passwordValue) ? "text-[hsl(152_70%_28%)] dark:text-tab-quiz" : "text-muted-foreground"
                       }`}
                     >
                       <CheckCircle2 className="h-3 w-3 flex-shrink-0" />
@@ -165,7 +166,7 @@ export default function RegisterPage() {
 
             {/* Confirm password */}
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="confirmPassword" className="text-sm font-medium">
+              <label htmlFor="confirmPassword" className="font-semibold">
                 Confirm password
               </label>
               <input
@@ -173,11 +174,11 @@ export default function RegisterPage() {
                 type="password"
                 autoComplete="new-password"
                 {...register("confirmPassword")}
-                className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors"
+                className="field"
                 placeholder="••••••••"
               />
               {errors.confirmPassword && (
-                <p className="text-xs text-red-500">
+                <p className="text-sm font-medium text-destructive">
                   {errors.confirmPassword.message}
                 </p>
               )}
@@ -186,20 +187,20 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="mt-2 flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-70 shadow-lg shadow-primary/25"
+              className="btn btn-primary mt-2 !py-3"
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               Create account
             </button>
           </form>
-        </div>
 
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          Already have an account?{" "}
-          <Link href="/login" className="font-medium text-primary hover:underline">
-            Sign in
-          </Link>
-        </p>
+          <p className="mt-6 text-center">
+            Already have an account?{" "}
+            <Link href="/login" className="text-link">
+              Sign in
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

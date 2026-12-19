@@ -1,5 +1,6 @@
 import apiClient from "./axios";
 import type {
+  ChatModel,
   ChatResponse,
   ChatSession,
   MessageHistoryResponse,
@@ -35,6 +36,7 @@ export const chatApi = {
       query: string;
       session_id?: string;
       document_ids?: string[];
+      model?: string;
     },
     signal?: AbortSignal
   ): AsyncGenerator<StreamEvent> {
@@ -90,6 +92,11 @@ export const chatApi = {
     } finally {
       reader.releaseLock();
     }
+  },
+
+  listModels: async (): Promise<ChatModel[]> => {
+    const response = await apiClient.get<ChatModel[]>("/api/v1/models");
+    return response.data;
   },
 
   // ── Sessions ───────────────────────────────────────────────────────────────

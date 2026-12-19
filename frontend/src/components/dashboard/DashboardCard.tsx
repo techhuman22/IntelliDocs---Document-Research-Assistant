@@ -1,60 +1,39 @@
+import Link from "next/link";
+import { ArrowRight, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LucideIcon } from "lucide-react";
 
 interface DashboardCardProps {
   title: string;
-  value: string | number;
-  subtitle?: string;
+  subtitle: string;
+  href: string;
   icon: LucideIcon;
-  iconColor?: string;
-  trend?: { value: string; positive: boolean };
+  /** Background class, such as bg-tab-quiz. */
+  color: string;
   className?: string;
 }
 
-export function DashboardCard({
-  title,
-  value,
-  subtitle,
-  icon: Icon,
-  iconColor = "text-primary",
-  trend,
-  className,
-}: DashboardCardProps) {
+/** A big coloured tile that opens a section. */
+export function DashboardCard({ title, subtitle, href, icon: Icon, color, className }: DashboardCardProps) {
   return (
-    <div className={cn("card-base flex flex-col gap-4", className)}>
-      <div className="flex items-start justify-between">
-        <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium text-muted-foreground">{title}</p>
-          <p className="text-3xl font-bold tracking-tight">{value}</p>
-          {subtitle && (
-            <p className="text-xs text-muted-foreground">{subtitle}</p>
-          )}
-        </div>
-        <div
-          className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10",
-            iconColor.replace("text-", "bg-").replace("500", "500/10")
-          )}
-        >
-          <Icon className={cn("h-5 w-5", iconColor)} />
-        </div>
-      </div>
-
-      {trend && (
-        <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "rounded-full px-2 py-0.5 text-xs font-medium",
-              trend.positive
-                ? "bg-emerald-500/10 text-emerald-500"
-                : "bg-red-500/10 text-red-500"
-            )}
-          >
-            {trend.positive ? "↑" : "↓"} {trend.value}
-          </span>
-          <span className="text-xs text-muted-foreground">this week</span>
-        </div>
+    <Link
+      href={href}
+      className={cn(
+        "group flex min-h-40 flex-col justify-between rounded-3xl p-5 text-ink transition-transform duration-200 hover:-translate-y-1 hover:-rotate-1",
+        color,
+        className
       )}
-    </div>
+    >
+      <div className="flex items-start justify-between">
+        <Icon className="h-9 w-9" strokeWidth={2.2} />
+        <ArrowRight
+          className="h-6 w-6 transition-transform duration-200 group-hover:translate-x-1"
+          strokeWidth={2.4}
+        />
+      </div>
+      <div>
+        <p className="font-display text-2xl font-extrabold leading-tight">{title}</p>
+        <p className="mt-0.5">{subtitle}</p>
+      </div>
+    </Link>
   );
 }
