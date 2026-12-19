@@ -23,7 +23,7 @@ Token counting:
   Gemini's token count — Gemini's tokenizer is not publicly available
   but cl100k gives a close enough estimate for chunk size enforcement.
   The actual embedding request never fails due to oversized input because
-  we chunk conservatively (CHUNK_SIZE=512 tokens ≈ 380 words).
+  we chunk conservatively (CHUNK_SIZE=250 tokens ≈ 190 words).
 """
 
 import hashlib
@@ -112,13 +112,8 @@ class ChunkingService:
     """
     Splits a ParsedDocument into a list of TextChunk objects.
 
-    Uses RecursiveCharacterTextSplitter with character-based sizing
-    (not token-based) for speed — we then compute exact token counts
-    per chunk and log any that exceed the target.
-
-    Character-to-token ratio for English: ~4 chars per token.
-    chunk_size in characters = CHUNK_SIZE (tokens) × 4 = 2048 chars
-    chunk_overlap in chars   = CHUNK_OVERLAP (tokens) × 4 = 256 chars
+    Sizes are measured in real tokens. Estimating from characters makes chunks of
+    dense text (code, JSON, tables) too long for the embedding model to read fully.
     """
 
     def __init__(
@@ -134,13 +129,10 @@ class ChunkingService:
         self._chunk_size_tokens = chunk_size or settings.CHUNK_SIZE
         self._chunk_overlap_tokens = chunk_overlap or settings.CHUNK_OVERLAP
 
-        # Convert to approximate character counts for the splitter
-        # (4 chars/token is a conservative estimate for English)
-        chars_per_token = 4
         self._splitter = RecursiveCharacterTextSplitter(
-            chunk_size=self._chunk_size_tokens * chars_per_token,
-            chunk_overlap=self._chunk_overlap_tokens * chars_per_token,
-            length_function=len,           # character-based for speed
+            chunk_size=self._chunk_size_tokens,
+            chunk_overlap=self._chunk_overlap_tokens,
+            length_function=count_tokens,
             separators=["\n\n", "\n", ". ", "! ", "? ", "; ", ", ", " ", ""],
             keep_separator=True,           # preserve sentence-ending punctuation
             add_start_index=True,          # adds 'start_index' to chunk metadata

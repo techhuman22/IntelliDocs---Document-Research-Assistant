@@ -45,7 +45,7 @@ def _run_async(coro):
         loop.close()
 
 
-async def _process_document_async(document_id: str, user_id: str) -> int:
+async def _process_document_async(document_id: str, user_id: str, force: bool = False) -> int:
     """
     Async wrapper — builds all dependencies from scratch and runs the pipeline.
 
@@ -84,19 +84,22 @@ async def _process_document_async(document_id: str, user_id: str) -> int:
         chunk_count = await svc.process(
             document_id=document_id,
             user_id=user_id,
+            force=force,
         )
 
     await engine.dispose()
     return chunk_count
 
 
-async def run_document_processing_inline(document_id: str, user_id: str) -> int:
+async def run_document_processing_inline(
+    document_id: str, user_id: str, force: bool = False
+) -> int:
     """
     Inline async version of document processing — used in dev mode without Celery.
     Reuses the same logic as _process_document_async but can be awaited directly
     from within a FastAPI route handler.
     """
-    return await _process_document_async(document_id, user_id)
+    return await _process_document_async(document_id, user_id, force=force)
 
 
 @celery.task(

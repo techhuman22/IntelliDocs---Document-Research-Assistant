@@ -70,8 +70,11 @@ class Settings(BaseSettings):
 
     # ── Groq API ──────────────────────────────────────────────────────────────
     GROQ_API_KEY: str
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
-    GROQ_FAST_MODEL: str = "llama-3.1-8b-instant"   # used for routing (cheaper/faster)
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_FAST_MODEL: str = "openai/gpt-oss-20b"   # used for routing (cheaper/faster)
+
+    # Models users can pick in chat, comma-separated. GROQ_MODEL is the default.
+    CHAT_MODELS: str = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 
     # ── HuggingFace Embeddings (local, no API key needed) ─────────────────────
     EMBEDDING_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -83,10 +86,17 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./uploads"
 
     # ── RAG / Chunking ────────────────────────────────────────────────────────
-    CHUNK_SIZE: int = 512               # target tokens per chunk
-    CHUNK_OVERLAP: int = 64             # overlap between adjacent chunks (tokens)
+    # all-MiniLM-L6-v2 reads only the first 256 tokens of a chunk, so anything
+    # longer has an ending that search cannot see.
+    CHUNK_SIZE: int = 250               # target tokens per chunk
+    CHUNK_OVERLAP: int = 40             # overlap between adjacent chunks (tokens)
     RETRIEVAL_TOP_K: int = 8            # chunks returned per similarity search
     RETRIEVAL_SIMILARITY_THRESHOLD: float = 0.25  # min cosine score; mpnet relevant scores are 0.3–0.6
+
+    # Reranking: fetch more candidates, then let a cross-encoder pick the best.
+    # Leave RERANKER_MODEL empty to turn it off (saves memory on small servers).
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    RERANK_CANDIDATES: int = 20
 
     # Embedding batching — sentence-transformers processes locally in batches
     EMBEDDING_BATCH_SIZE: int = 64
@@ -96,7 +106,14 @@ class Settings(BaseSettings):
     LLM_RETRY_DELAY: float = 1.0    # initial delay in seconds
 
     # Context building
-    CONTEXT_MAX_TOKENS: int = 8000     # max tokens to include in built context
+    # Max document tokens per LLM call. Groq's free tier allows 8,000 tokens per
+    # minute per model, so this leaves room for the prompt and the answer.
+    CONTEXT_MAX_TOKENS: int = 4000
+
+    # ── Chat agent ────────────────────────────────────────────────────────────
+    AGENT_ENABLED: bool = True      # False: use the older fixed LangGraph pipeline
+    AGENT_MAX_STEPS: int = 3        # rounds of tool use before it must answer
+    WEB_SEARCH_ENABLED: bool = True
     CONTEXT_SEPARATOR: str = "\n\n---\n\n"  # separator between chunks in context
 
     # ── Celery ────────────────────────────────────────────────────────────────
@@ -153,6 +170,12 @@ class Settings(BaseSettings):
     @property
     def allowed_extensions_list(self) -> list[str]:
         return [ext.strip().lower() for ext in self.ALLOWED_EXTENSIONS.split(",")]
+
+    @property
+    def chat_models_list(self) -> list[str]:
+        """Selectable chat models, default first."""
+        models = [m.strip() for m in self.CHAT_MODELS.split(",") if m.strip()]
+        return [self.GROQ_MODEL] + [m for m in models if m != self.GROQ_MODEL]
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -42,6 +42,9 @@ pypdf==5.1.0                    # PDF parsing
 python-docx==1.1.2              # DOCX parsing
 tiktoken==0.8.0                 # token counting
 
+# ── Agent Tools ───────────────────────────────────────────────────────────────
+ddgs==9.16.1                    # free web search, no API key
+
 # ── HTTP / Networking ─────────────────────────────────────────────────────────
 aiofiles==24.1.0                # async file I/O
 tenacity==9.0.0                 # retry logic with exponential backoff

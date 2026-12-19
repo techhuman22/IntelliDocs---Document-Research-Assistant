@@ -25,45 +25,13 @@ import re
 import time
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_groq import ChatGroq
-from pydantic import BaseModel, Field
 
-from app.agents.prompts import QUIZ_HUMAN, QUIZ_SYSTEM
 from app.agents.state import AgentState
-from app.config.settings import settings
 from app.core.logging import get_logger
+from app.tools.study import generate_quiz
 
 logger = get_logger(__name__)
-
-
-# ── Structured output schemas ─────────────────────────────────────────────────
-
-class _QuizOptionStructured(BaseModel):
-    label: str = Field(description="Option label: A, B, C, or D")
-    text: str = Field(description="Option text")
-    is_correct: bool = Field(description="True if this is the correct answer")
-
-
-class _QuizQuestionStructured(BaseModel):
-    question_number: int
-    question_type: str = Field(description="'mcq', 'conceptual', or 'interview'")
-    difficulty: str = Field(description="'easy', 'medium', or 'hard'")
-    question: str
-    options: list[_QuizOptionStructured] = Field(
-        default_factory=list,
-        description="Options for MCQ only; empty for open-ended questions",
-    )
-    answer: str = Field(description="Correct answer or model answer for open-ended")
-    explanation: str = Field(description="Why this answer is correct / teaching note")
-
-
-class _QuizOutputStructured(BaseModel):
-    topic: str = Field(description="Main subject of the questions")
-    difficulty: str = Field(description="Overall difficulty: easy, medium, hard, or mixed")
-    total_questions: int
-    questions: list[_QuizQuestionStructured]
 
 
 # ── Intent parsing helpers ────────────────────────────────────────────────────
@@ -134,32 +102,13 @@ async def quiz_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]
         num_questions = _detect_question_count(state["query"])
         difficulty = _detect_difficulty(state["query"])
 
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            api_key=settings.GROQ_API_KEY,
-            temperature=0.4,
-            max_retries=settings.LLM_MAX_RETRIES,
+        result = await generate_quiz(
+            context,
+            num_questions=num_questions,
+            difficulty=difficulty,
+            query=state["query"],
+            model=config["configurable"].get("model"),
         )
-
-        structured_llm = llm.with_structured_output(_QuizOutputStructured)
-
-        # Enrich the query with detected parameters so the LLM doesn't have to infer them
-        enriched_query = (
-            f"{state['query']} "
-            f"[Generate {num_questions} questions, difficulty: {difficulty}]"
-        )
-
-        human_text = QUIZ_HUMAN.format(
-            query=enriched_query,
-            context=context[:settings.CONTEXT_MAX_TOKENS * 4],
-        )
-
-        messages_for_llm = [
-            SystemMessage(content=QUIZ_SYSTEM),
-            HumanMessage(content=human_text),
-        ]
-
-        result: _QuizOutputStructured = await structured_llm.ainvoke(messages_for_llm)
         quiz_dict = result.model_dump()
 
         latency_ms = int((time.perf_counter() - t_start) * 1000)

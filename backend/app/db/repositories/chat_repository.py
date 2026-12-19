@@ -24,6 +24,10 @@ from app.db.models import AgentLog, ChatSession, Message
 
 logger = get_logger(__name__)
 
+# A question and its answer are saved in one transaction, so they share the same
+# created_at. False sorts before True, which puts the question first.
+_MESSAGE_ORDER = (Message.created_at, Message.role != "user")
+
 
 class ChatRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -221,7 +225,7 @@ class ChatRepository:
         list_stmt = (
             select(Message)
             .where(Message.session_id == uuid.UUID(session_id))
-            .order_by(Message.created_at.asc())
+            .order_by(*_MESSAGE_ORDER)
             .limit(limit)
             .offset(offset)
         )
@@ -246,14 +250,14 @@ class ChatRepository:
         subquery = (
             select(Message)
             .where(Message.session_id == uuid.UUID(session_id))
-            .order_by(Message.created_at.desc())
+            .order_by(*(column.desc() for column in _MESSAGE_ORDER))
             .limit(limit)
             .subquery()
         )
         stmt = (
             select(Message)
             .join(subquery, Message.id == subquery.c.id)
-            .order_by(Message.created_at.asc())
+            .order_by(*_MESSAGE_ORDER)
         )
         result = await self._session.execute(stmt)
         return list(result.scalars().all())

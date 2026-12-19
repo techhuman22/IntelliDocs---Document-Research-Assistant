@@ -14,7 +14,7 @@ Token estimation:
 
 Context format:
   Each chunk is prefixed with a citation header:
-    [Source: annual_report.pdf, Page 3, Chunk 7]
+    [Source 1: annual_report.pdf, Page 3, Chunk 7]
     <chunk content>
   Chunks are separated by CONTEXT_SEPARATOR (default: "\n\n---\n\n").
 
@@ -34,6 +34,30 @@ logger = get_logger(__name__)
 # Minimum average similarity to declare the context "sufficient"
 _SUFFICIENCY_THRESHOLD = 0.75
 _TOP_N_FOR_SUFFICIENCY = 3
+
+
+def spread_evenly(chunks: list[RetrievedChunk], max_tokens: int) -> list[RetrievedChunk]:
+    """
+    Pick chunks at even intervals, in reading order, that fit within max_tokens.
+
+    Returns every chunk when they all fit. Otherwise the picks cover the document
+    from start to end instead of stopping once the budget is used up.
+    """
+    costs = [
+        count_tokens(f"{ContextBuilderService._format_header(c, i)}\n{c.content}")
+        for i, c in enumerate(chunks, 1)
+    ]
+    total = sum(costs)
+    if total <= max_tokens:
+        return chunks
+
+    last = len(chunks) - 1
+    most_that_could_fit = min(last, max_tokens // min(costs))
+    for keep in range(most_that_could_fit, 1, -1):
+        picks = [round(i * last / (keep - 1)) for i in range(keep)]
+        if sum(costs[i] for i in picks) <= max_tokens:
+            return [chunks[i] for i in picks]
+    return chunks[:1]
 
 
 class ContextBuilderService:
@@ -83,8 +107,8 @@ class ContextBuilderService:
         included_chunks: list[RetrievedChunk] = []
         token_budget = self._max_tokens
 
-        for chunk in chunks:
-            header = self._format_header(chunk)
+        for position, chunk in enumerate(chunks, 1):
+            header = self._format_header(chunk, position)
             part = f"{header}\n{chunk.content}"
             part_tokens = count_tokens(part)
 
@@ -134,14 +158,14 @@ class ContextBuilderService:
     # ── Private helpers ───────────────────────────────────────────────────────
 
     @staticmethod
-    def _format_header(chunk: RetrievedChunk) -> str:
+    def _format_header(chunk: RetrievedChunk, position: int) -> str:
         """
         Build a human-readable citation header for each chunk.
 
-        Example: "[Source: report.pdf, Page 3, Chunk 7]"
-        The LLM uses these headers to attribute its answer to specific sources.
+        Example: "[Source 2: report.pdf, Page 3, Chunk 7]"
+        The LLM cites the number, which maps back to the chunk's position.
         """
-        parts = [f"Source: {chunk.original_filename}"]
+        parts = [f"Source {position}: {chunk.original_filename}"]
         if chunk.page_number is not None:
             parts.append(f"Page {chunk.page_number}")
         parts.append(f"Chunk {chunk.chunk_index}")

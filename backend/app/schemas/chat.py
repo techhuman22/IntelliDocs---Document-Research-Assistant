@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
+from app.config.settings import settings
 from app.schemas.base import BaseRequest, BaseResponse
 
 
@@ -147,10 +148,30 @@ class ChatRequest(BaseRequest):
         description="Limit context to these documents. Empty = all user documents.",
     )
 
+    model: Optional[str] = Field(
+        default=None,
+        description="Model to answer with, from GET /models. Omit for the default.",
+    )
+
     @field_validator("query", mode="before")
     @classmethod
     def strip_query(cls, v: str) -> str:
         return v.strip()
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in settings.chat_models_list:
+            raise ValueError(f"model must be one of {settings.chat_models_list}")
+        return v
+
+
+class ModelResponse(BaseResponse):
+    """A model the user can pick in chat."""
+
+    id: str
+    name: str
+    is_default: bool
 
 
 class CitationResponse(BaseResponse):
@@ -162,6 +183,7 @@ class CitationResponse(BaseResponse):
     page_number: Optional[int]
     chunk_index: int
     similarity_score: float
+    content: Optional[str] = None   # the passage itself; missing on older saved messages
 
 
 class AgentTraceEntry(BaseResponse):
@@ -172,6 +194,7 @@ class AgentTraceEntry(BaseResponse):
     latency_ms: Optional[int]
     token_input: Optional[int]
     token_output: Optional[int]
+    detail: Optional[str] = None    # what it worked on, such as the search words
 
 
 class ChatResponse(BaseResponse):
@@ -238,6 +261,7 @@ class StreamEvent(BaseResponse):
       "agent_start"    — an agent began executing
       "agent_end"      — an agent completed
       "token"          — a streamed LLM token (partial response)
+      "answer"         — the full text so far; replaces all earlier tokens
       "final"          — the full ChatResponse (last event)
       "error"          — pipeline error
     """

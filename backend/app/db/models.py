@@ -322,7 +322,6 @@ class DocumentChunk(Base):
     __table_args__ = (
         # Enforce ordering integrity: each chunk_index is unique per document
         UniqueConstraint("document_id", "chunk_index", name="uq_chunk_document_index"),
-        Index("ix_document_chunks_user_id", "user_id"),
         # NOTE: The HNSW vector index is created in a separate Alembic migration
         # using op.execute() because SQLAlchemy does not natively generate it.
         # See: migrations/versions/002_add_hnsw_index.py
@@ -672,7 +671,6 @@ class RefreshToken(Base):
     # ── Indexes ───────────────────────────────────────────────────────────────
     __table_args__ = (
         Index("ix_refresh_tokens_user_id_revoked", "user_id", "is_revoked"),
-        Index("ix_refresh_tokens_expires_at", "expires_at"),
     )
 
     @property

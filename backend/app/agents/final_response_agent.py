@@ -31,7 +31,6 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_groq import ChatGroq
 
 from app.agents.prompts import (
     FINAL_RESPONSE_HUMAN_ERROR,
@@ -41,8 +40,8 @@ from app.agents.prompts import (
     FINAL_RESPONSE_SYSTEM,
 )
 from app.agents.state import AgentState
-from app.config.settings import settings
 from app.core.logging import get_logger
+from app.services.llm import describe_error, get_llm
 
 logger = get_logger(__name__)
 
@@ -118,12 +117,7 @@ async def final_response_node(state: AgentState, config: RunnableConfig) -> dict
         )
         # Still call Gemini for a graceful error message
         try:
-            llm = ChatGroq(
-                model=settings.GROQ_FAST_MODEL,
-                api_key=settings.GROQ_API_KEY,
-                temperature=0,
-                max_retries=2,
-            )
+            llm = get_llm(fast=True)
             response = await llm.ainvoke([
                 SystemMessage(content=FINAL_RESPONSE_SYSTEM),
                 HumanMessage(content=human_text),
@@ -154,12 +148,7 @@ async def final_response_node(state: AgentState, config: RunnableConfig) -> dict
 
     # ── QA path (Gemini generates the answer) ─────────────────────────────────
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            api_key=settings.GROQ_API_KEY,
-            temperature=0.2,
-            max_retries=settings.LLM_MAX_RETRIES,
-        )
+        llm = get_llm(model=config["configurable"].get("model"), temperature=0.2)
 
         context = state.get("context", "")
         if not context:
@@ -198,11 +187,7 @@ async def final_response_node(state: AgentState, config: RunnableConfig) -> dict
             error=str(exc),
             exc_info=True,
         )
-        fallback = (
-            "I encountered an error generating a response. "
-            f"Error: {exc}\n\nPlease try rephrasing your question."
-        )
-        return _build_return(state, fallback, agent_name, latency_ms, "error")
+        return _build_return(state, describe_error(exc), agent_name, latency_ms, "error")
 
 
 def _build_return(

@@ -29,25 +29,23 @@ Streaming architecture (Task 12):
   (one JSON object per line, newline-delimited), which is compatible with
   standard HTTP clients and EventSource.
 
-  Token-level streaming (individual LLM tokens) is NOT implemented here
-  because Gemini's streaming API is per-chunk, not per-token, and the
-  structured output (quiz/summary) cannot be streamed partially.
-  The architecture is designed for node-level streaming: the UI can show
-  "Analyzing query..." → "Retrieving documents..." → "Generating answer..."
-  which is the right UX for a research assistant.
+  Answers to questions also stream word by word as "token" events. Summaries and
+  quizzes are structured JSON, so they arrive complete in the "final" event.
 """
 
-import json
+import re
 import time
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Optional
 from uuid import UUID
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.state import AgentState, initial_state
+from app.agents.tool_agent import run_agent
 from app.agents.workflow import workflow_app
+from app.config.settings import settings
 from app.core.exceptions import NotFoundException, SessionNotFoundException
 from app.core.logging import get_logger
 from app.db.repositories.chat_repository import ChatRepository
@@ -60,11 +58,21 @@ from app.schemas.chat import (
 )
 from app.services.context_builder_service import ContextBuilderService
 from app.services.embedding_service import EmbeddingService
+from app.services.llm import describe_error
 from app.services.retrieval_service import RetrievalService
+from app.tools.documents import open_library
 
 logger = get_logger(__name__)
 
 _HISTORY_MESSAGE_LIMIT = 10  # load last 10 messages for multi-turn context
+
+
+def cited_sources(answer: str) -> set[int]:
+    """Return the numbers cited in an answer, e.g. "[Source 1, 3]" gives {1, 3}."""
+    groups = re.findall(
+        r"Sources?\s+(\d+(?:\s*(?:,|and|&)\s*(?:Sources?\s+)?\d+)*)", answer, re.IGNORECASE
+    )
+    return {int(n) for group in groups for n in re.findall(r"\d+", group)}
 
 
 class ChatService:
@@ -94,6 +102,7 @@ class ChatService:
         user_id: str,
         session_id: Optional[str] = None,
         document_ids: list[str],
+        model: Optional[str] = None,
     ) -> ChatResponse:
         """
         Process a user query through the multi-agent pipeline.
@@ -114,6 +123,21 @@ class ChatService:
         # ── 2. Load conversation history ──────────────────────────────────────
         history_messages = await self._load_history(sid, user_id)
 
+        if settings.AGENT_ENABLED:
+            result: dict = {}
+            async for name, data in self._run_agent(
+                query, history_messages, user_id, document_ids, model
+            ):
+                if name == "done":
+                    result = data
+            return await self._persist_and_build_response(
+                query=query,
+                user_id=user_id,
+                chat_session=chat_session,
+                final_state=result,
+                total_ms=int((time.perf_counter() - t_start) * 1000),
+            )
+
         # ── 3. Build initial state ────────────────────────────────────────────
         state = initial_state(
             user_id=user_id,
@@ -124,7 +148,7 @@ class ChatService:
         )
 
         # ── 4. Run LangGraph workflow ─────────────────────────────────────────
-        config = self._build_config(sid)
+        config = self._build_config(sid, model)
         final_state: AgentState = await workflow_app.ainvoke(state, config=config)
 
         total_ms = int((time.perf_counter() - t_start) * 1000)
@@ -142,7 +166,7 @@ class ChatService:
         )
 
         intent = final_state.get("intent", "qa")
-        structured_data = final_state.get("summary") or final_state.get("quiz")
+        structured_data = final_state.get("quiz") or final_state.get("summary")
         content_type = "text" if intent == "qa" else intent  # "summary" | "quiz"
         citations = self._build_citations(final_state)
         agent_path = [t["agent_name"] for t in final_state.get("agent_trace", [])]
@@ -198,13 +222,16 @@ class ChatService:
         user_id: str,
         session_id: Optional[str] = None,
         document_ids: list[str],
+        model: Optional[str] = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
         Stream agent progress events and the final response.
 
         Yields StreamEvent objects in this sequence:
-          agent_start  (for each node as it begins)
           agent_end    (for each node as it completes)
+          agent_start  (tool-calling agent only: a step began)
+          token        (pieces of the answer, for questions)
+          answer       (tool-calling agent only: full text so far, replaces tokens)
           final        (the complete ChatResponse as the last event)
           error        (if something goes wrong)
 
@@ -225,6 +252,36 @@ class ChatService:
             )
             sid = str(chat_session.id)
             history_messages = await self._load_history(sid, user_id)
+
+            if settings.AGENT_ENABLED:
+                result: dict = {}
+                async for name, data in self._run_agent(
+                    query, history_messages, user_id, document_ids, model
+                ):
+                    if name == "done":
+                        result = data
+                    elif name == "agent_end":
+                        yield StreamEvent(
+                            event_type=name,
+                            data={
+                                "agent": data["agent_name"],
+                                "status": data["status"],
+                                "latency_ms": data["latency_ms"],
+                                "detail": data["detail"],
+                            },
+                        )
+                    else:
+                        yield StreamEvent(event_type=name, data=data)
+                response = await self._persist_and_build_response(
+                    query=query,
+                    user_id=user_id,
+                    chat_session=chat_session,
+                    final_state=result,
+                    total_ms=int((time.perf_counter() - t_start) * 1000),
+                )
+                yield StreamEvent(event_type="final", data=response.model_dump())
+                return
+
             state = initial_state(
                 user_id=user_id,
                 session_id=sid,
@@ -232,20 +289,37 @@ class ChatService:
                 document_ids=document_ids,
                 history_messages=history_messages,
             )
-            config = self._build_config(sid)
-            final_state: Optional[AgentState] = None
+            config = self._build_config(sid, model)
+            complete_state: AgentState = state
 
-            # Stream node-by-node events
-            async for event_dict in workflow_app.astream(state, config=config):
-                # event_dict: {"node_name": {state_updates}}
-                for node_name, node_output in event_dict.items():
+            # Run the graph once. "updates" gives each node's output for progress
+            # events, "messages" the answer as it is written, and "values" the full
+            # state, the last one being the result.
+            async for mode, payload in workflow_app.astream(
+                state, config=config, stream_mode=["updates", "values", "messages"]
+            ):
+                if mode == "values":
+                    complete_state = payload
+                    continue
+                if mode == "messages":
+                    chunk, info = payload
+                    # Only the answer itself: skip the router's output, and the whole
+                    # message LangGraph repeats once the node is done.
+                    if (
+                        info["langgraph_node"] == "respond"
+                        and isinstance(chunk, AIMessageChunk)
+                        and chunk.content
+                    ):
+                        yield StreamEvent(event_type="token", data={"token": chunk.content})
+                    continue
+                for node_name, node_output in payload.items():
                     trace = node_output.get("agent_trace", [])
                     if trace:
                         latest = trace[-1]
                         yield StreamEvent(
                             event_type="agent_end",
                             data={
-                                "agent": node_name,
+                                "agent": latest["agent_name"],
                                 "status": latest.get("status"),
                                 "latency_ms": latest.get("latency_ms"),
                             },
@@ -255,13 +329,7 @@ class ChatService:
                             event_type="agent_start",
                             data={"agent": node_name},
                         )
-                    # Keep track of the last state update as our final state
-                    final_state = node_output
 
-            # Merge full final state by re-invoking (stream only gives partial updates)
-            # For correctness, we do a second ainvoke to get the complete final state
-            # (alternatively, accumulate state manually in the stream loop)
-            complete_state: AgentState = await workflow_app.ainvoke(state, config=config)
             total_ms = int((time.perf_counter() - t_start) * 1000)
 
             # Persist and build response
@@ -279,10 +347,25 @@ class ChatService:
             logger.error("chat_stream_error", error=str(exc), exc_info=True)
             yield StreamEvent(
                 event_type="error",
-                data={"error": str(exc), "query": query},
+                data={"message": describe_error(exc)},
             )
 
     # ── Private helpers ───────────────────────────────────────────────────────
+
+    async def _run_agent(
+        self,
+        query: str,
+        history: list[BaseMessage],
+        user_id: str,
+        document_ids: list[str],
+        model: Optional[str],
+    ) -> AsyncGenerator[tuple[str, dict], None]:
+        """Run the tool-calling agent on the documents this request may use."""
+        library = await open_library(
+            self._session, self._retrieval_service, user_id, document_ids, model
+        )
+        async for event in run_agent(query, history, library):
+            yield event
 
     async def _get_or_create_session(
         self,
@@ -326,21 +409,30 @@ class ChatService:
                 result.append(AIMessage(content=msg.content))
         return result
 
-    def _build_config(self, session_id: str) -> dict:
+    def _build_config(self, session_id: str, model: Optional[str]) -> dict:
         """Build the LangGraph RunnableConfig with injected services."""
         return {
             "configurable": {
                 "retrieval_service": self._retrieval_service,
                 "context_builder": self._context_builder,
+                "model": model,
             },
             "run_name": f"agentflow-{session_id[:8]}",
             "tags": ["agentflow", "multi-agent"],
         }
 
     def _build_citations(self, final_state: AgentState) -> list[CitationResponse]:
-        """Extract citations from retrieved chunks."""
+        """
+        Build the source list. For questions, keep only the sources the answer
+        cites; summaries and quizzes draw on everything they were given.
+        """
+        cited = None
+        if final_state.get("intent", "qa") == "qa":
+            cited = cited_sources(final_state.get("final_response", ""))
         citations = []
         for i, chunk in enumerate(final_state.get("retrieved_chunks", []), start=1):
+            if cited is not None and i not in cited:
+                continue
             citations.append(
                 CitationResponse(
                     position=i,
@@ -349,6 +441,7 @@ class ChatService:
                     page_number=chunk.page_number,
                     chunk_index=chunk.chunk_index,
                     similarity_score=chunk.similarity_score,
+                    content=chunk.content,
                 )
             )
         return citations
@@ -371,6 +464,7 @@ class ChatService:
                 latency_ms=entry.get("latency_ms"),
                 token_input=entry.get("token_input"),
                 token_output=entry.get("token_output"),
+                input_snapshot={"detail": entry["detail"]} if entry.get("detail") else None,
             )
 
     async def _persist_and_build_response(
@@ -385,7 +479,7 @@ class ChatService:
         """Shared persistence logic used by both chat() and stream()."""
         sid = str(chat_session.id)
         intent = final_state.get("intent", "qa")
-        structured_data = final_state.get("summary") or final_state.get("quiz")
+        structured_data = final_state.get("quiz") or final_state.get("summary")
         citations = self._build_citations(final_state)
         agent_path = [t["agent_name"] for t in final_state.get("agent_trace", [])]
 

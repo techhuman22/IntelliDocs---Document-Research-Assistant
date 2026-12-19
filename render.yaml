@@ -52,11 +52,14 @@ services:
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b
       - key: GROQ_FAST_MODEL
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-20b
       - key: EMBEDDING_MODEL_NAME
         value: sentence-transformers/all-MiniLM-L6-v2
+      # Off: the free plan's 512 MB is too small for a second model
+      - key: RERANKER_MODEL
+        value: ""
       - key: TRANSFORMERS_OFFLINE
         value: "0"
       - key: HF_DATASETS_OFFLINE

@@ -189,6 +189,13 @@ async def trigger_processing(
     doc_id = str(document_id)
     user_id = str(current_user.id)
 
+    if document.status == "ready" and not force:
+        return {
+            "document_id": doc_id,
+            "status": "ready",
+            "message": "Document is already processed. Use force=true to process it again.",
+        }
+
     async def _safe_process():
         import asyncio
         from app.workers.tasks import run_document_processing_inline
@@ -196,7 +203,7 @@ async def trigger_processing(
         _log = get_logger(__name__)
         try:
             await asyncio.sleep(0.3)
-            await run_document_processing_inline(doc_id, user_id)
+            await run_document_processing_inline(doc_id, user_id, force=force)
         except Exception as exc:
             _log.error("manual_processing_failed", document_id=doc_id, error=str(exc))
 

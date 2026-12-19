@@ -132,7 +132,7 @@ class DocumentRepository(BaseRepository[Document]):
             select(func.coalesce(func.sum(Document.file_size_bytes), 0))
             .where(Document.user_id == user_id)
         )
-        return result.scalar_one()
+        return int(result.scalar_one())  # SUM of BIGINT comes back as Decimal
 
     # ── Write ─────────────────────────────────────────────────────────────────
 

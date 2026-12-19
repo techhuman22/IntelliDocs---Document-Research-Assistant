@@ -37,6 +37,7 @@ from app.api.dependencies import (
     get_current_active_user,
     get_db,
 )
+from app.config.settings import settings
 from app.core.exceptions import SessionNotFoundException
 from app.core.logging import get_logger
 from app.db.models import User
@@ -46,6 +47,7 @@ from app.schemas.chat import (
     ChatResponse,
     MessageHistoryResponse,
     MessageResponse,
+    ModelResponse,
     SessionCreateRequest,
     SessionListResponse,
     SessionResponse,
@@ -65,8 +67,8 @@ router = APIRouter()
     status_code=status.HTTP_200_OK,
     summary="Send a query to the multi-agent pipeline",
     description=(
-        "Routes the query through Router → Retrieval → (Summary|Quiz)? → FinalResponse agents. "
-        "Returns the complete response after all agents finish."
+        "The agent picks the tools it needs (search, summarize, compare, extract, quiz, web) "
+        "and returns the complete answer. With AGENT_ENABLED=false, runs the fixed pipeline."
     ),
 )
 async def chat(
@@ -85,6 +87,7 @@ async def chat(
         query=request.query,
         user_id=str(current_user.id),
         session_id=str(request.session_id) if request.session_id else None,
+        model=request.model,
         document_ids=[str(did) for did in request.document_ids],
     )
 
@@ -94,7 +97,7 @@ async def chat(
     summary="Stream agent progress and final response",
     description=(
         "Returns a Server-Sent Events stream. "
-        "Yields agent_start/agent_end events as each agent runs, "
+        "Yields agent_end events as each agent finishes and token events as the answer is written, "
         "then a final event with the complete response."
     ),
 )
@@ -118,6 +121,7 @@ async def chat_stream(
             query=request.query,
             user_id=str(current_user.id),
             session_id=str(request.session_id) if request.session_id else None,
+            model=request.model,
             document_ids=[str(did) for did in request.document_ids],
         ):
             yield f"data: {event.model_dump_json()}\n\n"
@@ -130,6 +134,16 @@ async def chat_stream(
             "X-Accel-Buffering": "no",   # disable Nginx buffering for SSE
         },
     )
+
+
+@router.get("/models", response_model=list[ModelResponse], summary="List chat models")
+async def list_models(
+    current_user: User = Depends(get_current_active_user),
+) -> list[ModelResponse]:
+    return [
+        ModelResponse(id=m, name=m.split("/")[-1], is_default=m == settings.GROQ_MODEL)
+        for m in settings.chat_models_list
+    ]
 
 
 # ── Session endpoints ─────────────────────────────────────────────────────────

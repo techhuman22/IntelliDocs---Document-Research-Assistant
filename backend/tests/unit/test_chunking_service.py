@@ -159,8 +159,18 @@ class TestChunkingService:
         assert all(c.token_count > 0 for c in chunks)
 
     def test_multi_page_document(self):
-        pages = [LOREM * 5 for _ in range(5)]
+        # Pages must differ: identical chunks are deduplicated
+        pages = [f"Page {i}. " + LOREM * 5 for i in range(5)]
         parsed = _make_parsed(pages)
         svc = ChunkingService(chunk_size=128, chunk_overlap=16)
         chunks = svc.split(parsed, document_id="doc-multi")
         assert len(chunks) >= 5  # at least one chunk per page
+
+    def test_dense_text_stays_within_token_limit(self):
+        """JSON has far fewer characters per token than prose."""
+        text = "\n".join(f'{{"id": "{i:08x}", "v": [{i}, {i * 7}], "ok": true}},' for i in range(200))
+        chunks = ChunkingService(chunk_size=250, chunk_overlap=40).split(
+            _make_parsed([text]), document_id="doc-json"
+        )
+        assert len(chunks) > 1
+        assert max(c.token_count for c in chunks) <= 250

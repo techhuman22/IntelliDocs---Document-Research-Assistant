@@ -87,6 +87,16 @@ def _embed_query_sync(query: str) -> list[float]:
     return _get_model().embed_query(query)
 
 
+def _check_dimension(vectors: list[list[float]]) -> None:
+    """Fail clearly if the model's output doesn't match the database column."""
+    for vector in vectors:
+        if len(vector) != settings.EMBEDDING_DIMENSION:
+            raise RuntimeError(
+                f"Embedding dimension mismatch: got {len(vector)}, "
+                f"expected {settings.EMBEDDING_DIMENSION}"
+            )
+
+
 # ── Async service ─────────────────────────────────────────────────────────────
 
 class EmbeddingService:
@@ -158,6 +168,8 @@ class EmbeddingService:
                     f"Embedding batch {batch_idx} failed: {exc}"
                 ) from exc
 
+            _check_dimension(vectors)
+
             for chunk, vector in zip(batch, vectors):
                 chunk.embedding = vector  # type: ignore[attr-defined]
                 embedded += 1
@@ -198,5 +210,7 @@ class EmbeddingService:
         except Exception as exc:
             logger.error("query_embedding_failed", error=str(exc))
             raise RuntimeError(f"Query embedding failed: {exc}") from exc
+
+        _check_dimension([vector])
 
         return vector

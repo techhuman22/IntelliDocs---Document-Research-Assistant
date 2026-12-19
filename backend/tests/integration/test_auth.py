@@ -57,6 +57,16 @@ async def test_register_success(client: AsyncClient):
     assert data["is_active"] is True
 
 
+@pytest.mark.parametrize("name", [{}, {"full_name": None}, {"full_name": "  "}])
+async def test_register_without_a_name(client: AsyncClient, name):
+    payload = {"email": "noname@example.com", "password": "MyStr0ng!Pass", **name}
+    with patch("app.api.dependencies.get_redis", return_value=_mock_redis()):
+        response = await client.post("/api/v1/auth/register", json=payload)
+
+    assert response.status_code == 201
+    assert response.json()["full_name"] is None
+
+
 @pytest.mark.asyncio
 async def test_register_duplicate_email(client: AsyncClient):
     with patch("app.api.dependencies.get_redis") as mock_get_redis:

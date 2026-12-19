@@ -1,19 +1,17 @@
 """
 Unit tests for EmbeddingService.
 
-Gemini API calls are mocked so tests run fully offline.
+The embedding model is mocked so tests run fully offline.
 We test:
-  - Correct delegation to _embed_batch_sync in batches
+  - Texts are embedded in batches
   - Attachment of .embedding to TextChunk objects
   - Dimension validation
-  - Error propagation (GeminiAPIException)
-  - Query embedding uses correct task_type (tested via mock call args)
+  - Error propagation (RuntimeError)
 """
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.core.exceptions import GeminiAPIException
 from app.services.embedding_service import EmbeddingService
 from app.services.chunking_service import TextChunk
 
@@ -31,7 +29,7 @@ def _make_chunk(index: int, content: str = "Sample text content for embedding.")
     )
 
 
-FAKE_VECTOR = [0.1] * 768
+FAKE_VECTOR = [0.1] * 384
 
 
 class TestEmbeddingServiceChunks:
@@ -39,18 +37,15 @@ class TestEmbeddingServiceChunks:
     async def test_embeds_all_chunks(self):
         chunks = [_make_chunk(i) for i in range(5)]
 
-        with patch("app.services.embedding_service._embed_batch_sync") as mock_batch:
-            mock_batch.return_value = [FAKE_VECTOR] * 5
+        svc = EmbeddingService()
+        svc._batch_size = 10  # one batch for all 5
 
-            svc = EmbeddingService(model="models/text-embedding-004")
-            svc._batch_size = 10  # one batch for all 5
+        with patch("asyncio.get_event_loop") as mock_loop:
+            loop = MagicMock()
+            loop.run_in_executor = AsyncMock(return_value=[FAKE_VECTOR] * 5)
+            mock_loop.return_value = loop
 
-            with patch("asyncio.get_event_loop") as mock_loop:
-                loop = MagicMock()
-                loop.run_in_executor = AsyncMock(return_value=[FAKE_VECTOR] * 5)
-                mock_loop.return_value = loop
-
-                result = await svc.embed_chunks(chunks, document_id="doc-1")
+            result = await svc.embed_chunks(chunks, document_id="doc-1")
 
         assert len(result) == 5
         for c in result:
@@ -88,7 +83,7 @@ class TestEmbeddingServiceChunks:
         assert call_count == 3   # ceil(5/2) = 3 batches
 
     @pytest.mark.asyncio
-    async def test_raises_gemini_exception_on_failure(self):
+    async def test_raises_on_failure(self):
         chunks = [_make_chunk(0)]
 
         async def failing_executor(pool, fn, *args):
@@ -100,12 +95,12 @@ class TestEmbeddingServiceChunks:
             mock_loop.return_value = loop
 
             svc = EmbeddingService()
-            with pytest.raises(GeminiAPIException):
+            with pytest.raises(RuntimeError):
                 await svc.embed_chunks(chunks, document_id="doc-fail")
 
     @pytest.mark.asyncio
     async def test_raises_on_dimension_mismatch(self):
-        """If Gemini returns wrong-length vectors, embed_query should raise."""
+        """If the model returns wrong-length vectors, embed_query should raise."""
         short_vector = [0.1] * 100  # wrong dimension
 
         async def bad_executor(pool, fn, *args):
@@ -117,13 +112,13 @@ class TestEmbeddingServiceChunks:
             mock_loop.return_value = loop
 
             svc = EmbeddingService()
-            with pytest.raises(GeminiAPIException, match="dimension"):
+            with pytest.raises(RuntimeError, match="dimension"):
                 await svc.embed_query("test query")
 
     @pytest.mark.asyncio
-    async def test_embed_query_returns_768_dim(self):
+    async def test_embed_query_returns_384_dim(self):
         async def executor(pool, fn, *args):
-            return FAKE_VECTOR  # 768-dim
+            return FAKE_VECTOR  # 384-dim
 
         with patch("asyncio.get_event_loop") as mock_loop:
             loop = MagicMock()
@@ -133,4 +128,4 @@ class TestEmbeddingServiceChunks:
             svc = EmbeddingService()
             vector = await svc.embed_query("What is the revenue growth?")
 
-        assert len(vector) == 768
+        assert len(vector) == 384

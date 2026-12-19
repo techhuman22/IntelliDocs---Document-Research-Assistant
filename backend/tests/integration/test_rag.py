@@ -2,12 +2,12 @@
 Integration tests for the RAG API endpoints.
 
 Tests use the FastAPI TestClient with dependency overrides to mock:
-  - EmbeddingService.embed_query  →  returns a fixed 768-dim vector
+  - EmbeddingService.embed_query  →  returns a fixed 384-dim vector
   - VectorRepository.similarity_search  →  returns pre-built fake chunks
-  - process_document Celery task  →  mocked to avoid real worker
+  - run_document_processing_inline  →  mocked to avoid parsing and embedding
 
 These tests verify HTTP contracts (status codes, response schema, auth gating)
-without making real Gemini API calls or hitting a real pgvector database.
+without making real LLM API calls or hitting a real pgvector database.
 
 Setup required for local run:
   - Postgres with pgvector (docker-compose up postgres)
@@ -28,7 +28,7 @@ from app.schemas.rag import RetrievedChunk
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-FAKE_VECTOR = [0.1] * 768
+FAKE_VECTOR = [0.1] * 384
 
 FAKE_CHUNK = RetrievedChunk(
     chunk_id=uuid4(),
@@ -46,82 +46,83 @@ FAKE_CHUNK = RetrievedChunk(
 
 @pytest.mark.asyncio
 class TestTriggerProcessing:
-    async def test_unauthenticated_returns_401(self, async_client: AsyncClient):
-        response = await async_client.post(f"/api/v1/documents/process/{uuid4()}")
+    async def test_unauthenticated_returns_401(self, client: AsyncClient):
+        response = await client.post(f"/api/v1/documents/process/{uuid4()}")
         assert response.status_code == 401
 
     async def test_document_not_found_returns_404(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
-        response = await async_client.post(
+        response = await client.post(
             f"/api/v1/documents/process/{uuid4()}",
             headers=auth_headers,
         )
         assert response.status_code == 404
 
-    async def test_queues_pending_document(
+    async def test_processes_pending_document(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         uploaded_document_id: str,
     ):
-        with patch("app.workers.tasks.process_document.delay") as mock_delay:
-            response = await async_client.post(
+        with patch("app.workers.tasks.run_document_processing_inline", AsyncMock(return_value=3)) as mock_process:
+            response = await client.post(
                 f"/api/v1/documents/process/{uploaded_document_id}",
                 headers=auth_headers,
             )
         assert response.status_code == 202
         data = response.json()
-        assert data["status"] in ("processing", "ready")
-        mock_delay.assert_called_once()
+        assert data["status"] == "processing"
+        mock_process.assert_called_once()
 
-    async def test_already_ready_skips_queue(
+    async def test_already_ready_skips_processing(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         ready_document_id: str,
     ):
-        with patch("app.workers.tasks.process_document.delay") as mock_delay:
-            response = await async_client.post(
+        with patch("app.workers.tasks.run_document_processing_inline", AsyncMock(return_value=3)) as mock_process:
+            response = await client.post(
                 f"/api/v1/documents/process/{ready_document_id}",
                 headers=auth_headers,
             )
         assert response.status_code == 202
         assert response.json()["status"] == "ready"
-        mock_delay.assert_not_called()
+        mock_process.assert_not_called()
 
-    async def test_force_requeries_ready_document(
+    async def test_force_reprocesses_ready_document(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         ready_document_id: str,
     ):
-        with patch("app.workers.tasks.process_document.delay") as mock_delay:
-            response = await async_client.post(
+        with patch("app.workers.tasks.run_document_processing_inline", AsyncMock(return_value=3)) as mock_process:
+            response = await client.post(
                 f"/api/v1/documents/process/{ready_document_id}?force=true",
                 headers=auth_headers,
             )
         assert response.status_code == 202
-        mock_delay.assert_called_once()
+        mock_process.assert_called_once()
+        assert mock_process.call_args.kwargs["force"] is True
 
 
 # ── Tests: chunk listing ──────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
 class TestListChunks:
-    async def test_unauthenticated_returns_401(self, async_client: AsyncClient):
-        response = await async_client.get(f"/api/v1/documents/{uuid4()}/chunks")
+    async def test_unauthenticated_returns_401(self, client: AsyncClient):
+        response = await client.get(f"/api/v1/documents/{uuid4()}/chunks")
         assert response.status_code == 401
 
     async def test_not_ready_document_returns_422(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         uploaded_document_id: str,  # status='pending'
     ):
-        response = await async_client.get(
+        response = await client.get(
             f"/api/v1/documents/{uploaded_document_id}/chunks",
             headers=auth_headers,
         )
@@ -129,11 +130,11 @@ class TestListChunks:
 
     async def test_returns_chunk_list(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         ready_document_id: str,
     ):
-        response = await async_client.get(
+        response = await client.get(
             f"/api/v1/documents/{ready_document_id}/chunks",
             headers=auth_headers,
         )
@@ -145,11 +146,11 @@ class TestListChunks:
 
     async def test_pagination_params_respected(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
         ready_document_id: str,
     ):
-        response = await async_client.get(
+        response = await client.get(
             f"/api/v1/documents/{ready_document_id}/chunks?page=1&limit=5",
             headers=auth_headers,
         )
@@ -164,8 +165,8 @@ class TestListChunks:
 
 @pytest.mark.asyncio
 class TestRetrievalSearch:
-    async def test_unauthenticated_returns_401(self, async_client: AsyncClient):
-        response = await async_client.post(
+    async def test_unauthenticated_returns_401(self, client: AsyncClient):
+        response = await client.post(
             "/api/v1/retrieval/search",
             json={"query": "test"},
         )
@@ -173,10 +174,10 @@ class TestRetrievalSearch:
 
     async def test_empty_query_rejected(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
-        response = await async_client.post(
+        response = await client.post(
             "/api/v1/retrieval/search",
             json={"query": ""},
             headers=auth_headers,
@@ -185,10 +186,10 @@ class TestRetrievalSearch:
 
     async def test_returns_search_response_schema(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
-        """Mock embedding + search so we don't need real Gemini or pgvector."""
+        """Mock embedding + search so we don't need real LLM or pgvector."""
         with (
             patch(
                 "app.services.retrieval_service.RetrievalService.search",
@@ -196,7 +197,7 @@ class TestRetrievalSearch:
                 return_value=([FAKE_CHUNK], {"total_latency_ms": 42}),
             ),
         ):
-            response = await async_client.post(
+            response = await client.post(
                 "/api/v1/retrieval/search",
                 json={
                     "query": "What is the revenue growth?",
@@ -216,10 +217,10 @@ class TestRetrievalSearch:
 
     async def test_top_k_validation(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
-        response = await async_client.post(
+        response = await client.post(
             "/api/v1/retrieval/search",
             json={"query": "test", "top_k": 99},   # exceeds max=20
             headers=auth_headers,
@@ -228,10 +229,10 @@ class TestRetrievalSearch:
 
     async def test_similarity_threshold_validation(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
-        response = await async_client.post(
+        response = await client.post(
             "/api/v1/retrieval/search",
             json={"query": "test", "similarity_threshold": 1.5},   # exceeds max=1.0
             headers=auth_headers,
@@ -240,7 +241,7 @@ class TestRetrievalSearch:
 
     async def test_exclude_metadata_strips_chunk_metadata(
         self,
-        async_client: AsyncClient,
+        client: AsyncClient,
         auth_headers: dict,
     ):
         with (
@@ -250,7 +251,7 @@ class TestRetrievalSearch:
                 return_value=([FAKE_CHUNK], {}),
             ),
         ):
-            response = await async_client.post(
+            response = await client.post(
                 "/api/v1/retrieval/search",
                 json={"query": "test", "include_metadata": False},
                 headers=auth_headers,

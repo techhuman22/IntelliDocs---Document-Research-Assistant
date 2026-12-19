@@ -21,29 +21,13 @@ import json
 import time
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_groq import ChatGroq
-from pydantic import BaseModel, Field
 
-from app.agents.prompts import SUMMARY_HUMAN, SUMMARY_SYSTEM
 from app.agents.state import AgentState
-from app.config.settings import settings
 from app.core.logging import get_logger
+from app.tools.study import summarize
 
 logger = get_logger(__name__)
-
-
-# ── Structured output schema for the LLM ─────────────────────────────────────
-
-class _SummaryStructured(BaseModel):
-    """Pydantic schema passed to llm.with_structured_output()."""
-
-    short_summary: str = Field(description="2-3 sentence executive summary.")
-    detailed_summary: str = Field(description="Comprehensive multi-paragraph summary.")
-    bullet_points: list[str] = Field(description="5-8 key takeaways as bullet items.")
-    key_topics: list[str] = Field(description="3-6 main topics discussed.")
-    word_count: int = Field(description="Approximate word count of the detailed summary.")
 
 
 # ── Node ──────────────────────────────────────────────────────────────────────
@@ -89,26 +73,9 @@ async def summary_node(state: AgentState, config: RunnableConfig) -> dict[str, A
         }
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_MODEL,
-            api_key=settings.GROQ_API_KEY,
-            temperature=0.3,
-            max_retries=settings.LLM_MAX_RETRIES,
+        result = await summarize(
+            context, query=state["query"], model=config["configurable"].get("model")
         )
-
-        structured_llm = llm.with_structured_output(_SummaryStructured)
-
-        human_text = SUMMARY_HUMAN.format(
-            query=state["query"],
-            context=context[:settings.CONTEXT_MAX_TOKENS * 4],  # ~max chars before token limit
-        )
-
-        messages_for_llm = [
-            SystemMessage(content=SUMMARY_SYSTEM),
-            HumanMessage(content=human_text),
-        ]
-
-        result: _SummaryStructured = await structured_llm.ainvoke(messages_for_llm)
         summary_dict = result.model_dump()
 
         latency_ms = int((time.perf_counter() - t_start) * 1000)

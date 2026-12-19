@@ -63,11 +63,12 @@ class UserRegisterRequest(BaseRequest):
     The `email` is lowercased to prevent duplicate accounts via case variation.
     """
 
-    full_name: str = Field(
+    full_name: Optional[str] = Field(
+        default=None,
         min_length=2,
         max_length=255,
         examples=["Jane Doe"],
-        description="User's display name. 2–255 characters.",
+        description="User's display name. Optional, 2–255 characters.",
     )
     email: EmailStr = Field(
         examples=["jane@example.com"],
@@ -88,9 +89,9 @@ class UserRegisterRequest(BaseRequest):
 
     @field_validator("full_name", mode="before")
     @classmethod
-    def normalize_name(cls, v: str) -> str:
-        """Strip and collapse whitespace in names."""
-        return " ".join(v.strip().split())
+    def normalize_name(cls, v: Optional[str]) -> Optional[str]:
+        """Strip and collapse whitespace in names. Blank means no name was given."""
+        return (" ".join(v.split()) or None) if isinstance(v, str) else v
 
     @field_validator("password")
     @classmethod

@@ -22,12 +22,11 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from langchain_groq import ChatGroq
 
 from app.agents.prompts import ROUTER_HUMAN, ROUTER_SYSTEM
 from app.agents.state import AgentState
-from app.config.settings import settings
 from app.core.logging import get_logger
+from app.services.llm import get_llm
 
 logger = get_logger(__name__)
 
@@ -66,12 +65,7 @@ async def router_node(state: AgentState, config: RunnableConfig) -> dict[str, An
     )
 
     try:
-        llm = ChatGroq(
-            model=settings.GROQ_FAST_MODEL,
-            api_key=settings.GROQ_API_KEY,
-            temperature=0,
-            max_retries=settings.LLM_MAX_RETRIES,
-        )
+        llm = get_llm(fast=True)
 
         history_text = _format_history(state)
         human_text = ROUTER_HUMAN.format(
@@ -95,8 +89,8 @@ async def router_node(state: AgentState, config: RunnableConfig) -> dict[str, An
                 break
 
         latency_ms = int((time.perf_counter() - t_start) * 1000)
-        token_input = getattr(response, "usage_metadata", {}).get("input_tokens")
-        token_output = getattr(response, "usage_metadata", {}).get("output_tokens")
+        token_input = (response.usage_metadata or {}).get("input_tokens")
+        token_output = (response.usage_metadata or {}).get("output_tokens")
 
         logger.info(
             "router_agent_done",

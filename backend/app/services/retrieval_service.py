@@ -4,8 +4,9 @@ Retrieval service — converts a natural language query into ranked chunks.
 Pipeline:
   1. Embed the query using EmbeddingService (task_type=retrieval_query)
   2. Run cosine similarity search via VectorRepository
-  3. Filter by similarity_threshold, take top_k
-  4. Convert DB rows to RetrievedChunk Pydantic models
+  3. Filter by similarity_threshold
+  4. Rerank the candidates and keep top_k
+  5. Convert DB rows to RetrievedChunk Pydantic models
 
 This service is stateless and has no awareness of context building —
 that is ContextBuilderService's responsibility.
@@ -15,12 +16,18 @@ import time
 from typing import Optional
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
+from app.config.settings import settings
 from app.core.logging import get_logger
+from app.db.models import Document, DocumentChunk
 from app.db.repositories.vector_repository import VectorRepository
 from app.schemas.rag import RetrievedChunk
+from app.services.context_builder_service import spread_evenly
 from app.services.embedding_service import EmbeddingService
+from app.services import reranker_service
 
 logger = get_logger(__name__)
 
@@ -65,7 +72,7 @@ class RetrievalService:
 
         Returns:
             Tuple of:
-              - list[RetrievedChunk]: Ranked by similarity descending.
+              - list[RetrievedChunk]: Most relevant first.
               - dict: retrieval_metadata (timing, counts) for the API response.
         """
         t_start = time.perf_counter()
@@ -84,12 +91,21 @@ class RetrievalService:
             query_embedding=query_vector,
             user_id=user_id,
             document_ids=doc_id_strings,
-            top_k=top_k,
+            top_k=max(top_k, settings.RERANK_CANDIDATES) if settings.RERANKER_MODEL else top_k,
             similarity_threshold=similarity_threshold,
         )
         search_ms = round((time.perf_counter() - t_search_start) * 1000, 2)
 
-        # ── 3. Map to Pydantic models ─────────────────────────────────────────
+        # ── 3. Rerank ─────────────────────────────────────────────────────────
+        candidates = len(raw_results)
+        t_rerank_start = time.perf_counter()
+        if settings.RERANKER_MODEL:
+            scores = await reranker_service.score(query, [row[0].content for row in raw_results])
+            ranked = sorted(zip(scores, raw_results), key=lambda pair: pair[0], reverse=True)
+            raw_results = [row for _, row in ranked[:top_k]]
+        rerank_ms = round((time.perf_counter() - t_rerank_start) * 1000, 2)
+
+        # ── 4. Map to Pydantic models ─────────────────────────────────────────
         retrieved: list[RetrievedChunk] = []
         for chunk_orm, similarity, original_filename in raw_results:
             retrieved.append(
@@ -111,7 +127,8 @@ class RetrievalService:
             "total_latency_ms": total_ms,
             "embedding_ms": embedding_ms,
             "search_ms": search_ms,
-            "candidates_searched": len(raw_results),
+            "rerank_ms": rerank_ms,
+            "candidates_searched": candidates,
             "chunks_returned": len(retrieved),
             "query_length": len(query),
             "document_scope": len(document_ids) if document_ids else "all",
@@ -127,34 +144,32 @@ class RetrievalService:
 
         return retrieved, metadata
 
-    async def fetch_all_chunks(
+    async def fetch_document_chunks(
         self,
         *,
         user_id: str,
-        document_ids: list[UUID],
-        max_chunks: int = 30,
+        document_ids: Optional[list[UUID]] = None,
+        max_tokens: Optional[int] = None,
     ) -> tuple[list[RetrievedChunk], dict]:
         """
-        Fetch ALL chunks for the given documents directly (no similarity search).
+        Fetch chunks spread evenly across whole documents (no similarity search).
 
-        Used for summary/quiz intents in chat — those need the FULL document content,
-        not just chunks semantically similar to a generic query like "summarize this".
+        Used for summaries, quizzes and flashcards, where a query like "summarize
+        this" matches nothing in particular. Short documents come back complete;
+        long ones are sampled from start to end to fit max_tokens.
+        An empty document_ids means all of the user's documents.
         """
-        from sqlalchemy import select
-        from app.db.models import Document, DocumentChunk
-
         t_start = time.perf_counter()
 
         stmt = (
             select(DocumentChunk, Document.original_filename)
             .join(Document, DocumentChunk.document_id == Document.id)
-            .where(
-                DocumentChunk.user_id == UUID(user_id),
-                DocumentChunk.document_id.in_(document_ids),
-            )
-            .order_by(Document.original_filename, DocumentChunk.chunk_index)
-            .limit(max_chunks)
+            .options(defer(DocumentChunk.embedding))
+            .where(DocumentChunk.user_id == UUID(user_id))
+            .order_by(Document.original_filename, Document.id, DocumentChunk.chunk_index)
         )
+        if document_ids:
+            stmt = stmt.where(DocumentChunk.document_id.in_(document_ids))
 
         result = await self._session.execute(stmt)
         rows = result.all()
@@ -174,6 +189,8 @@ class RetrievalService:
                 )
             )
 
+        retrieved = spread_evenly(retrieved, max_tokens or settings.CONTEXT_MAX_TOKENS)
+
         total_ms = round((time.perf_counter() - t_start) * 1000, 2)
         metadata = {
             "total_latency_ms": total_ms,
@@ -181,8 +198,9 @@ class RetrievalService:
             "search_ms": total_ms,
             "candidates_searched": len(rows),
             "chunks_returned": len(retrieved),
+            "chunks_total": len(rows),
             "query_length": 0,
-            "document_scope": len(document_ids),
+            "document_scope": len(document_ids) if document_ids else "all",
             "mode": "direct_fetch",
         }
 
@@ -190,7 +208,7 @@ class RetrievalService:
             "retrieval_direct_fetch_complete",
             user_id=user_id,
             returned=len(retrieved),
-            documents=len(document_ids),
+            total=len(rows),
         )
 
         return retrieved, metadata
